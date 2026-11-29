@@ -1,0 +1,57 @@
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+secrets.h
+arduino_secrets.h
+credentials.json
+service-account.json
+config.local.json
+*.pem
+*.key
+.clasprc.json
+
+# Private marketplace and customer data
+private/
+data/private/
+fixtures/real/
+backups/
+
+# Node.js and React
+node_modules/
+dist/
+build/
+coverage/
+.next/
+.vite/
+npm-debug.log*
+yarn-debug.log*
+
+# Arduino and ESP32 firmware
+.pio/
+*.bin
+*.elf
+*.hex
+*.map
+*.o
+*.a
+sdkconfig.old
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
