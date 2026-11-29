@@ -1,6 +1,6 @@
 # Security and privacy
 
-The Sale Bell is a personal, single-seller project in design. Treat marketplace accounts and any sales data as private, even if the repository later becomes public.
+The Sale Bell is a personal, single-seller project in design. Treat marketplace accounts and any sales data as private.
 
 ## Data minimization and consent
 
