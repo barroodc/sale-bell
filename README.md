@@ -1,3 +1,7 @@
+🎄🎄🎄 This is a special gift for my fiancée this Christmas who loves to sell clothes on Depop, Vinted, and Poshmark. 🎄🎄🎄
+
+---
+
 # The Sale Bell
 
 > A connected desktop companion for multi-marketplace clothing resellers.
