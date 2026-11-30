@@ -14,6 +14,12 @@ The device will sit on a desk or travel with its owner. A soft blush, cream and 
 
 The companion mobile-friendly web application is a later extension for managing inventory and settings, opening marketplace listings and viewing detailed reports.
 
+## Product Vision
+
+![The Sale Bell Product Concept](assets/product-concept.png)
+
+*Concept render of the proposed finished product. Currently in development.*
+
 ## Features and scope
 
 | Feature | Delivery target | Notes |
