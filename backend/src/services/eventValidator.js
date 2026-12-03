@@ -9,7 +9,7 @@ export function validateMarketplaceEvent(event) {
     const allowedPlatforms = ["poshmark", "depop", "vinted"];
     const allowedTypes = ["sale", "offer", "message"];
 
-    if (typeof id === "string" || id.trim() === "") {
+    if (typeof id !== "string" || id.trim() === "") {
         return false;
     }
 
@@ -17,7 +17,7 @@ export function validateMarketplaceEvent(event) {
         return false;
     }
 
-    if (allowedTypes.includes(type)) {
+    if (!allowedTypes.includes(type)) {
         return false;
     }
 
@@ -33,7 +33,7 @@ export function validateMarketplaceEvent(event) {
         return false;
     }
 
-    if (timestamp.trim() === "") {
+    if (typeof timestamp.trim() !== "string" || timestamp.trim() === "") {
         return false;
     }
 
