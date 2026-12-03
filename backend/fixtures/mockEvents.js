@@ -31,5 +31,14 @@ export const mockEvents = [
         amount: 25,
         currency: "USD",
         timestamp: "2026-12-03T14:45:00Z"
+    },
+    {
+        id: "evt-001",
+        platform: "poshmark",
+        type: "sale",
+        itemName: "Vintage Denim Jacket",
+        amount: 45,
+        currency: "USD",
+        timestamp: "2026-12-03T14:00:00Z"
     }
 ];
