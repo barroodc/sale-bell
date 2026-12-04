@@ -1,0 +1,12 @@
+{
+  "name": "sale-bell-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Marketplace event processing engine for The Sale Bell",
+  "main": "src/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  }
+}
