@@ -14,7 +14,7 @@ const event = {
 
 const differentPlatformEvent = {
     ...event,
-    platform: "ebay"
+    platform: "depop"
 };
 
 test("detects a duplicate event", () => {

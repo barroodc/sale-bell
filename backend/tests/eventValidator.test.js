@@ -56,7 +56,7 @@ test("rejects a negative amount", () => {
     assert.equal(result, false);
 });
 
-test("rejects 0 as an amount", () => {
+test("accepts 0 as an amount", () => {
     const result = validateMarketplaceEvent(amountIsZero);
 
     assert.equal(result, true);
