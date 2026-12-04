@@ -10,7 +10,6 @@ export function simulateMarketplaceEvents(rawEvents) {
         let standardizedEvent = createMarketplaceEvent(event);
 
         let validatedEvent = validateMarketplaceEvent(standardizedEvent);
-        console.log(standardizedEvent.id, validatedEvent);
 
         if (validatedEvent) {
             validEvents.push(standardizedEvent);

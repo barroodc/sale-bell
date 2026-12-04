@@ -33,7 +33,7 @@ export function validateMarketplaceEvent(event) {
         return false;
     }
 
-    if (typeof timestamp.trim() !== "string" || timestamp.trim() === "") {
+    if (typeof timestamp !== "string" || timestamp.trim() === "") {
         return false;
     }
 
