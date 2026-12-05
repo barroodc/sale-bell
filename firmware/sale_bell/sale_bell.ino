@@ -1,43 +1,48 @@
 #include <M5Unified.h>
 
-// Keep track of how many times the button is pressed
-int tapCount = 0;
+// Keep track of dashboard activity
+int salesTotal = 0;
+int offerCount = 0;
+int messageCount = 0;
+int eventCount = 0;
 
-// Store the button's position and size
-int buttonX;
-int buttonY;
-int buttonWidth = 300;
-int buttonHeight = 100;
-
-// Keep track of whether sounds are muted
 bool isMuted = false;
 
-// Store the mute button's position and size
-int muteButtonX;
-int muteButtonY;
-int muteButtonWidth = 300;
-int muteButtonHeight = 80;
+String latestActivity = "No activity yet";
+String latestDetails = "Waiting for an event";
 
-// Store our screen colors
+// Store screen dimensions
+int screenWidth;
+int screenHeight;
+
+// Store button positions and sizes
+int eventButtonX;
+int muteButtonX;
+int buttonY;
+int buttonWidth;
+int buttonHeight = 80;
+
+// Store our colors
 uint16_t cream;
 uint16_t pink;
 uint16_t darkPink;
 uint16_t green;
+uint16_t lightPink;
+uint16_t lightGreen;
+uint16_t lightGold;
 
+// Notification sounds
 void playSaleSound() {
     M5.Speaker.tone(523, 120);
     delay(150);
-
     M5.Speaker.tone(659, 120);
     delay(150);
-
     M5.Speaker.tone(784, 250);
 }
 
 void playOfferSound() {
     M5.Speaker.tone(587, 150);
     delay(180);
-
     M5.Speaker.tone(698, 200);
 }
 
@@ -45,102 +50,185 @@ void playMessageSound() {
     M5.Speaker.tone(440, 100);
 }
 
-void drawTapCount() {
-    int width = M5.Display.width();
+// Draw a card containing a label and value
+void drawMetricCard(int x, int y, int width,
+                    int height, uint16_t color,
+                    String label, String value) {
 
-    // Erase the previous count
-    M5.Display.fillRect(0, buttonY + 130, width, 60, cream);
-
-    // Display the updated count
-    M5.Display.setTextColor(green);
-    M5.Display.setTextSize(3);
-
-    String message = "Button pressed: " + String(tapCount);
-
-    M5.Display.drawCenterString(
-        message, width / 2, buttonY + 145
-    );
-}
-
-void drawMuteButton() {
-    uint16_t buttonColor;
-
-    // Choose a color based on whether sound is muted
-    if (isMuted) {
-        buttonColor = M5.Display.color565(221, 212, 212);
-    } else {
-        buttonColor = M5.Display.color565(213, 230, 212);
-    }
-
-    // Draw the mute button
     M5.Display.fillRoundRect(
-        muteButtonX, muteButtonY,
-        muteButtonWidth, muteButtonHeight,
-        20, buttonColor
+        x, y, width, height, 20, color
     );
 
     M5.Display.setTextColor(darkPink);
-    M5.Display.setTextSize(3);
 
-    // Display the current sound setting
+    M5.Display.setTextSize(3);
+    M5.Display.drawCenterString(
+        label, x + width / 2, y + 25
+    );
+
+    M5.Display.setTextSize(5);
+    M5.Display.drawCenterString(
+        value, x + width / 2, y + 85
+    );
+}
+
+// Draw the entire dashboard
+void drawDashboard() {
+    M5.Display.fillScreen(cream);
+
+    // Draw the header
+    M5.Display.fillRect(0, 0, screenWidth, 80, pink);
+
+    M5.Display.setTextColor(darkPink);
+    M5.Display.setTextSize(4);
+    M5.Display.drawCenterString(
+        "The Sale Bell", screenWidth / 2, 20
+    );
+
+    M5.Display.setTextSize(2);
+    M5.Display.drawCenterString(
+        "Today's activity - Demo mode",
+        screenWidth / 2, 105
+    );
+
+    // Calculate the size of each activity card
+    int margin = 30;
+    int gap = 20;
+    int cardWidth = (screenWidth - margin * 2 - gap * 2) / 3;
+
+    // Draw the three activity cards
+    drawMetricCard(
+        margin, 155, cardWidth, 160,
+        lightPink, "Sales",
+        "$" + String(salesTotal)
+    );
+
+    drawMetricCard(
+        margin + cardWidth + gap,
+        155, cardWidth, 160,
+        lightGold, "Offers",
+        String(offerCount)
+    );
+
+    drawMetricCard(
+        margin + (cardWidth + gap) * 2,
+        155, cardWidth, 160,
+        lightGreen, "Messages",
+        String(messageCount)
+    );
+
+    // Draw the latest activity area
+    M5.Display.fillRoundRect(
+        margin, 345, screenWidth - margin * 2,
+        170, 20, M5.Display.color565(255, 255, 255)
+    );
+
+    M5.Display.setTextSize(2);
+    M5.Display.drawCenterString(
+        "Latest activity", screenWidth / 2, 365
+    );
+
+    M5.Display.setTextSize(4);
+    M5.Display.drawCenterString(
+        latestActivity, screenWidth / 2, 400
+    );
+
+    M5.Display.setTextSize(2);
+    M5.Display.drawCenterString(
+        latestDetails, screenWidth / 2, 460
+    );
+
+    // Draw the simulate event button
+    M5.Display.fillRoundRect(
+        eventButtonX, buttonY,
+        buttonWidth, buttonHeight, 20, pink
+    );
+
+    M5.Display.setTextSize(3);
+    M5.Display.drawCenterString(
+        "Simulate event",
+        eventButtonX + buttonWidth / 2,
+        buttonY + 28
+    );
+
+    // Draw the mute button
+    uint16_t muteColor = isMuted
+        ? M5.Display.color565(221, 212, 212)
+        : lightGreen;
+
+    M5.Display.fillRoundRect(
+        muteButtonX, buttonY,
+        buttonWidth, buttonHeight, 20, muteColor
+    );
+
     M5.Display.drawCenterString(
         isMuted ? "Sound: OFF" : "Sound: ON",
-        muteButtonX + muteButtonWidth / 2,
-        muteButtonY + 28
+        muteButtonX + buttonWidth / 2,
+        buttonY + 28
     );
+}
+
+// Generate a fake marketplace event
+void simulateEvent() {
+    int eventType = eventCount % 3;
+    eventCount++;
+
+    if (eventType == 0) {
+        salesTotal += 45;
+        latestActivity = "New Poshmark sale";
+        latestDetails = "Vintage Denim Jacket - $45";
+
+    } else if (eventType == 1) {
+        offerCount++;
+        latestActivity = "New Depop offer";
+        latestDetails = "Black Shoulder Bag - $32";
+
+    } else {
+        messageCount++;
+        latestActivity = "New Vinted message";
+        latestDetails = "You received a new message";
+    }
+
+    drawDashboard();
+
+    // Only play sounds when unmuted
+    if (!isMuted) {
+        if (eventType == 0) {
+            playSaleSound();
+        } else if (eventType == 1) {
+            playOfferSound();
+        } else {
+            playMessageSound();
+        }
+    }
 }
 
 void setup() {
     auto cfg = M5.config();
     M5.begin(cfg);
 
-    // Set the speaker volume
     M5.Speaker.setVolume(64);
-
     M5.Display.setRotation(1);
 
+    screenWidth = M5.Display.width();
+    screenHeight = M5.Display.height();
+
+    // Create our color palette
     cream = M5.Display.color565(255, 245, 233);
     pink = M5.Display.color565(233, 188, 203);
     darkPink = M5.Display.color565(128, 86, 106);
     green = M5.Display.color565(99, 134, 106);
+    lightPink = M5.Display.color565(241, 214, 223);
+    lightGreen = M5.Display.color565(213, 230, 212);
+    lightGold = M5.Display.color565(243, 228, 206);
 
-    int width = M5.Display.width();
-    int height = M5.Display.height();
+    // Position the buttons near the bottom
+    buttonWidth = (screenWidth - 80) / 2;
+    buttonY = screenHeight - 110;
+    eventButtonX = 30;
+    muteButtonX = eventButtonX + buttonWidth + 20;
 
-    M5.Display.fillScreen(cream);
-
-    // Draw the pink borders
-    M5.Display.fillRect(0, 0, width, 40, pink);
-    M5.Display.fillRect(0, height - 40, width, 40, pink);
-
-    // Draw the title
-    M5.Display.setTextColor(darkPink);
-    M5.Display.setTextSize(5);
-    M5.Display.drawCenterString("The Sale Bell", width / 2, 100);
-
-    M5.Display.setTextSize(3);
-    M5.Display.drawCenterString("Touchscreen Test", width / 2, 180);
-
-    // Position the button in the center
-    buttonX = (width - buttonWidth) / 2;
-    buttonY = (height - buttonHeight) / 2;
-
-    muteButtonX = (width - muteButtonWidth) / 2;
-    muteButtonY = buttonY + 210;
-
-    // Draw the button
-    M5.Display.fillRoundRect(
-        buttonX, buttonY,
-        buttonWidth, buttonHeight,
-        20, pink
-    );
-
-    M5.Display.drawCenterString(
-        "Tap Me", width / 2, buttonY + 35
-    );
-
-    drawTapCount();
-    drawMuteButton();
+    drawDashboard();
 }
 
 void loop() {
@@ -150,45 +238,28 @@ void loop() {
 
     if (touch.wasPressed()) {
 
-        // Check if the Tap Me button was pressed
-        if (touch.x >= buttonX &&
-            touch.x < buttonX + buttonWidth &&
+        // Check if the simulate event button was pressed
+        if (touch.x >= eventButtonX &&
+            touch.x < eventButtonX + buttonWidth &&
             touch.y >= buttonY &&
             touch.y < buttonY + buttonHeight) {
 
-            tapCount++;
-            drawTapCount();
-
-            int soundIndex = (tapCount - 1) % 3;
-
-            // Only play sounds when unmuted
-            if (!isMuted) {
-                if (soundIndex == 0) {
-                    playSaleSound();
-                } else if (soundIndex == 1) {
-                    playOfferSound();
-                } else {
-                    playMessageSound();
-                }
-            }
+            simulateEvent();
         }
 
         // Check if the mute button was pressed
         else if (touch.x >= muteButtonX &&
-                 touch.x < muteButtonX + muteButtonWidth &&
-                 touch.y >= muteButtonY &&
-                 touch.y < muteButtonY + muteButtonHeight) {
+                 touch.x < muteButtonX + buttonWidth &&
+                 touch.y >= buttonY &&
+                 touch.y < buttonY + buttonHeight) {
 
-            // Switch between muted and unmuted
             isMuted = !isMuted;
 
-            // Stop any sound if muted
             if (isMuted) {
                 M5.Speaker.stop();
             }
 
-            // Update the mute button
-            drawMuteButton();
+            drawDashboard();
         }
     }
 
