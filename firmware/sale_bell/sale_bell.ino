@@ -9,6 +9,15 @@ int buttonY;
 int buttonWidth = 300;
 int buttonHeight = 100;
 
+// Keep track of whether sounds are muted
+bool isMuted = false;
+
+// Store the mute button's position and size
+int muteButtonX;
+int muteButtonY;
+int muteButtonWidth = 300;
+int muteButtonHeight = 80;
+
 // Store our screen colors
 uint16_t cream;
 uint16_t pink;
@@ -53,6 +62,34 @@ void drawTapCount() {
     );
 }
 
+void drawMuteButton() {
+    uint16_t buttonColor;
+
+    // Choose a color based on whether sound is muted
+    if (isMuted) {
+        buttonColor = M5.Display.color565(221, 212, 212);
+    } else {
+        buttonColor = M5.Display.color565(213, 230, 212);
+    }
+
+    // Draw the mute button
+    M5.Display.fillRoundRect(
+        muteButtonX, muteButtonY,
+        muteButtonWidth, muteButtonHeight,
+        20, buttonColor
+    );
+
+    M5.Display.setTextColor(darkPink);
+    M5.Display.setTextSize(3);
+
+    // Display the current sound setting
+    M5.Display.drawCenterString(
+        isMuted ? "Sound: OFF" : "Sound: ON",
+        muteButtonX + muteButtonWidth / 2,
+        muteButtonY + 28
+    );
+}
+
 void setup() {
     auto cfg = M5.config();
     M5.begin(cfg);
@@ -88,6 +125,9 @@ void setup() {
     buttonX = (width - buttonWidth) / 2;
     buttonY = (height - buttonHeight) / 2;
 
+    muteButtonX = (width - muteButtonWidth) / 2;
+    muteButtonY = buttonY + 210;
+
     // Draw the button
     M5.Display.fillRoundRect(
         buttonX, buttonY,
@@ -100,17 +140,17 @@ void setup() {
     );
 
     drawTapCount();
+    drawMuteButton();
 }
 
 void loop() {
     M5.update();
 
-    // Get information about the screen touch
     auto touch = M5.Touch.getDetail();
 
     if (touch.wasPressed()) {
 
-        // Check if the touch was inside the button
+        // Check if the Tap Me button was pressed
         if (touch.x >= buttonX &&
             touch.x < buttonX + buttonWidth &&
             touch.y >= buttonY &&
@@ -118,17 +158,37 @@ void loop() {
 
             tapCount++;
             drawTapCount();
-            
-            // Play a different sound after each tap
+
             int soundIndex = (tapCount - 1) % 3;
 
-            if (soundIndex == 0) {
-            playSaleSound();
-            } else if (soundIndex == 1) {
-            playOfferSound();
-            } else {
-            playMessageSound();
+            // Only play sounds when unmuted
+            if (!isMuted) {
+                if (soundIndex == 0) {
+                    playSaleSound();
+                } else if (soundIndex == 1) {
+                    playOfferSound();
+                } else {
+                    playMessageSound();
+                }
             }
+        }
+
+        // Check if the mute button was pressed
+        else if (touch.x >= muteButtonX &&
+                 touch.x < muteButtonX + muteButtonWidth &&
+                 touch.y >= muteButtonY &&
+                 touch.y < muteButtonY + muteButtonHeight) {
+
+            // Switch between muted and unmuted
+            isMuted = !isMuted;
+
+            // Stop any sound if muted
+            if (isMuted) {
+                M5.Speaker.stop();
+            }
+
+            // Update the mute button
+            drawMuteButton();
         }
     }
 
