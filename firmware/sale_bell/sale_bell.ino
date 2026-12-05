@@ -36,6 +36,9 @@ void setup() {
     auto cfg = M5.config();
     M5.begin(cfg);
 
+    // Set the speaker volume
+    M5.Speaker.setVolume(64);
+
     M5.Display.setRotation(1);
 
     cream = M5.Display.color565(255, 245, 233);
@@ -94,6 +97,8 @@ void loop() {
 
             tapCount++;
             drawTapCount();
+            // Play a short notification sound
+            M5.Speaker.tone(880, 200);
         }
     }
 
