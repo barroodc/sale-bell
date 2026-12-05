@@ -15,6 +15,27 @@ uint16_t pink;
 uint16_t darkPink;
 uint16_t green;
 
+void playSaleSound() {
+    M5.Speaker.tone(523, 120);
+    delay(150);
+
+    M5.Speaker.tone(659, 120);
+    delay(150);
+
+    M5.Speaker.tone(784, 250);
+}
+
+void playOfferSound() {
+    M5.Speaker.tone(587, 150);
+    delay(180);
+
+    M5.Speaker.tone(698, 200);
+}
+
+void playMessageSound() {
+    M5.Speaker.tone(440, 100);
+}
+
 void drawTapCount() {
     int width = M5.Display.width();
 
@@ -97,8 +118,17 @@ void loop() {
 
             tapCount++;
             drawTapCount();
-            // Play a short notification sound
-            M5.Speaker.tone(880, 200);
+            
+            // Play a different sound after each tap
+            int soundIndex = (tapCount - 1) % 3;
+
+            if (soundIndex == 0) {
+            playSaleSound();
+            } else if (soundIndex == 1) {
+            playOfferSound();
+            } else {
+            playMessageSound();
+            }
         }
     }
 
