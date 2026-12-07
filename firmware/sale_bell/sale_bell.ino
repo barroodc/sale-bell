@@ -2,8 +2,16 @@
 #include "sounds.h"
 #include "saleBellNetwork.h"
 
+struct MarketplaceEvent {
+    String id;
+    String platform;
+    String type;
+    String itemName;
+    int amountCents;
+};
+
 // Keep track of dashboard activity
-int salesTotal = 0;
+int salesTotalCents = 0;
 int offerCount = 0;
 int messageCount = 0;
 int eventCount = 0;
@@ -107,7 +115,7 @@ void drawDashboard() {
     drawMetricCard(
         margin, 155, cardWidth, 160,
         lightPink, "Sales",
-        "$" + String(salesTotal)
+        "$" + String(salesTotalCents / 100.0, 2)
     );
 
     drawMetricCard(
@@ -177,38 +185,79 @@ void drawDashboard() {
     drawWiFiStatus();
 }
 
-// Generate a fake marketplace event
-void simulateEvent() {
-    int eventType = eventCount % 3;
-    eventCount++;
+void handleMarketplaceEvent(MarketplaceEvent event) {
 
-    if (eventType == 0) {
-        salesTotal += 45;
-        latestActivity = "New Poshmark sale";
-        latestDetails = "Vintage Denim Jacket - $45";
-
-    } else if (eventType == 1) {
+    if (event.type == "sale") {
+        salesTotalCents += event.amountCents;
+    } else if (event.type == "offer") {
         offerCount++;
-        latestActivity = "New Depop offer";
-        latestDetails = "Black Shoulder Bag - $32";
-
-    } else {
+    } else if (event.type == "message") {
         messageCount++;
-        latestActivity = "New Vinted message";
-        latestDetails = "You received a new message";
+    } else {
+        return;
+    }
+
+    latestActivity = String("New ") + event.platform + " " + event.type;
+
+    if (event.type == "sale" || event.type == "offer") {
+    latestDetails = event.itemName + " - $" + String(event.amountCents / 100.0, 2);
+    } else {
+    latestDetails = "You received a new message";
     }
 
     drawDashboard();
 
-    // Only play sounds when unmuted
     if (!isMuted) {
-        if (eventType == 0) {
+        if (event.type == "sale") {
             playSaleSound();
-        } else if (eventType == 1) {
+        } else if (event.type == "offer") {
             playOfferSound();
-        } else {
+        } else if (event.type == "message") {
             playMessageSound();
         }
+    }
+}
+
+
+//Generate fake marketplace event
+void simulateEvent() {
+    int eventType = eventCount % 3;
+    eventCount++;
+
+    String eventId = "evt-" + String(eventCount);
+
+    if (eventType == 0) {
+        MarketplaceEvent event = {
+            eventId,
+            "poshmark",
+            "sale",
+            "Vintage Denim Jacket",
+            4500
+        };
+
+        handleMarketplaceEvent(event);
+
+    } else if (eventType == 1) {
+        MarketplaceEvent event = {
+            eventId,
+            "depop",
+            "offer",
+            "Black Shoulder Bag",
+            3200
+        };
+
+        handleMarketplaceEvent(event);
+
+    } else {
+        MarketplaceEvent event = {
+            eventId,
+            "vinted",
+            "message",
+            "",
+            0
+        };
+
+        handleMarketplaceEvent(event);
     }
 }
 
