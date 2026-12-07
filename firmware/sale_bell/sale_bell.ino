@@ -1,6 +1,6 @@
 #include <M5Unified.h>
-#include <WiFi.h>
-#include "secrets.h"
+#include "sounds.h"
+#include "saleBellNetwork.h"
 
 // Keep track of dashboard activity
 int salesTotal = 0;
@@ -12,11 +12,6 @@ bool isMuted = false;
 
 String latestActivity = "No activity yet";
 String latestDetails = "Waiting for an event";
-
-// Keep track of the Wi-Fi connection
-String wifiStatus = "Connecting to Wi-Fi...";
-unsigned long wifiStartTime = 0;
-unsigned long lastWifiCheck = 0;
 
 // Store screen dimensions
 int screenWidth;
@@ -37,25 +32,6 @@ uint16_t green;
 uint16_t lightPink;
 uint16_t lightGreen;
 uint16_t lightGold;
-
-// Notification sounds
-void playSaleSound() {
-    M5.Speaker.tone(523, 120);
-    delay(150);
-    M5.Speaker.tone(659, 120);
-    delay(150);
-    M5.Speaker.tone(784, 250);
-}
-
-void playOfferSound() {
-    M5.Speaker.tone(587, 150);
-    delay(180);
-    M5.Speaker.tone(698, 200);
-}
-
-void playMessageSound() {
-    M5.Speaker.tone(440, 100);
-}
 
 // Draw a card containing a label and value
 void drawMetricCard(int x, int y, int width,
@@ -79,16 +55,10 @@ void drawMetricCard(int x, int y, int width,
     );
 }
 
-void connectWiFi() {
-    WiFi.mode(WIFI_STA);
-    WiFi.setAutoReconnect(true);
-
-    wifiStartTime = millis();
-
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-}
-
 void drawWiFiStatus() {
+
+    const String& wifiStatus = getWiFiStatus();
+
     // Clear the previous status message
     M5.Display.fillRect(
         0, buttonY - 65, screenWidth, 55, cream
@@ -107,32 +77,6 @@ void drawWiFiStatus() {
     M5.Display.drawCenterString(
         wifiStatus, screenWidth / 2, buttonY - 45
     );
-}
-
-void updateWiFiStatus() {
-    // Only check every 500 milliseconds
-    if (millis() - lastWifiCheck < 500) {
-        return;
-    }
-
-    lastWifiCheck = millis();
-
-    String newStatus;
-
-    // Check whether Wi-Fi is connected
-    if (WiFi.status() == WL_CONNECTED) {
-        newStatus = "Wi-Fi connected";
-    } else if (millis() - wifiStartTime < 20000) {
-        newStatus = "Connecting to Wi-Fi...";
-    } else {
-        newStatus = "Wi-Fi disconnected";
-    }
-
-    // Only update the screen if the status changes
-    if (newStatus != wifiStatus) {
-        wifiStatus = newStatus;
-        drawWiFiStatus();
-    }
 }
 
 // Draw the entire dashboard
@@ -299,7 +243,10 @@ void setup() {
 
 void loop() {
     M5.update();
-    updateWiFiStatus();
+
+    if (updateWiFiStatus()) {
+        drawWiFiStatus();
+    }
 
     auto touch = M5.Touch.getDetail();
 
