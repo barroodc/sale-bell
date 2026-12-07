@@ -1,4 +1,6 @@
 #include <M5Unified.h>
+#include <WiFi.h>
+#include "secrets.h"
 
 // Keep track of dashboard activity
 int salesTotal = 0;
@@ -10,6 +12,11 @@ bool isMuted = false;
 
 String latestActivity = "No activity yet";
 String latestDetails = "Waiting for an event";
+
+// Keep track of the Wi-Fi connection
+String wifiStatus = "Connecting to Wi-Fi...";
+unsigned long wifiStartTime = 0;
+unsigned long lastWifiCheck = 0;
 
 // Store screen dimensions
 int screenWidth;
@@ -70,6 +77,62 @@ void drawMetricCard(int x, int y, int width,
     M5.Display.drawCenterString(
         value, x + width / 2, y + 85
     );
+}
+
+void connectWiFi() {
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+
+    wifiStartTime = millis();
+
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+}
+
+void drawWiFiStatus() {
+    // Clear the previous status message
+    M5.Display.fillRect(
+        0, buttonY - 65, screenWidth, 55, cream
+    );
+
+    // Choose the text color
+    if (wifiStatus == "Wi-Fi connected") {
+        M5.Display.setTextColor(green);
+    } else {
+        M5.Display.setTextColor(darkPink);
+    }
+
+    M5.Display.setTextSize(2);
+
+    // Display the current connection status
+    M5.Display.drawCenterString(
+        wifiStatus, screenWidth / 2, buttonY - 45
+    );
+}
+
+void updateWiFiStatus() {
+    // Only check every 500 milliseconds
+    if (millis() - lastWifiCheck < 500) {
+        return;
+    }
+
+    lastWifiCheck = millis();
+
+    String newStatus;
+
+    // Check whether Wi-Fi is connected
+    if (WiFi.status() == WL_CONNECTED) {
+        newStatus = "Wi-Fi connected";
+    } else if (millis() - wifiStartTime < 20000) {
+        newStatus = "Connecting to Wi-Fi...";
+    } else {
+        newStatus = "Wi-Fi disconnected";
+    }
+
+    // Only update the screen if the status changes
+    if (newStatus != wifiStatus) {
+        wifiStatus = newStatus;
+        drawWiFiStatus();
+    }
 }
 
 // Draw the entire dashboard
@@ -166,6 +229,8 @@ void drawDashboard() {
         muteButtonX + buttonWidth / 2,
         buttonY + 28
     );
+
+    drawWiFiStatus();
 }
 
 // Generate a fake marketplace event
@@ -229,10 +294,12 @@ void setup() {
     muteButtonX = eventButtonX + buttonWidth + 20;
 
     drawDashboard();
+    connectWiFi();
 }
 
 void loop() {
     M5.update();
+    updateWiFiStatus();
 
     auto touch = M5.Touch.getDetail();
 
