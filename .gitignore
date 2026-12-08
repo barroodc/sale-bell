@@ -55,6 +55,3 @@ Desktop.ini
 *.log
 *.tmp
 *.bak
-
-# Secrets
-firmware/sale_bell/secrets.h
