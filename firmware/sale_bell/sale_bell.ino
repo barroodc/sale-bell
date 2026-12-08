@@ -1,14 +1,8 @@
 #include <M5Unified.h>
 #include "sounds.h"
 #include "saleBellNetwork.h"
-
-struct MarketplaceEvent {
-    String id;
-    String platform;
-    String type;
-    String itemName;
-    int amountCents;
-};
+#include "saleBellCloud.h"
+#include "marketplaceEvent.h"
 
 // Keep track of dashboard activity
 int salesTotalCents = 0;
@@ -275,6 +269,8 @@ void setup() {
     auto cfg = M5.config();
     M5.begin(cfg);
 
+    Serial.begin(115200);
+
     M5.Speaker.setVolume(64);
     M5.Display.setRotation(1);
 
@@ -298,6 +294,7 @@ void setup() {
 
     drawDashboard();
     connectWiFi();
+    setupCloud(handleMarketplaceEvent);
 }
 
 void loop() {
@@ -306,6 +303,8 @@ void loop() {
     if (updateWiFiStatus()) {
         drawWiFiStatus();
     }
+
+    updateCloud();
 
     auto touch = M5.Touch.getDetail();
 
