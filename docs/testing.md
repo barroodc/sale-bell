@@ -42,6 +42,7 @@ Fill after permissioned testing. `Pending` means no verified live coverage, not 
 | Poshmark | Pending | Pending | Pending | Pending | Disabled |
 | Depop | Pending | Pending | Pending | Pending | Disabled |
 | Vinted | Pending | Pending | Pending | Pending | Disabled |
+| eBay | Pending | Pending | Pending | Pending | Disabled |
 
 ## Gift-ready release checklist
 

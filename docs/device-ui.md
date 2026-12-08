@@ -17,6 +17,7 @@ A landscape desktop dashboard with a blush exterior or stand, warm cream backgro
 | Poshmark | `#862D50` | Marketplace accent |
 | Depop | `#D83D44` | Marketplace accent |
 | Vinted | `#008183` | Marketplace accent |
+| eBay | `#3665F3` | Marketplace accent |
 
 Check actual contrast and readability on hardware; use text/icons in addition to color. Render large totals and touch targets, short labels and clear focus/selected states. Exact typography, scale and layout may change after testing the device.
 
@@ -27,10 +28,10 @@ Check actual contrast and readability on hardware; use text/icons in addition to
 │ THE SALE BELL ♡                       Wi-Fi   84%   Mute │
 │                                                          │
 │ THIS WEEK'S SALES                 PERSONAL BEST          │
-│ $385.00                           $520.00  (best week)  │
+│ $385.00                           $520.00  (best week)   │
 │ 12 items sold                                            │
 │                                                          │
-│ Poshmark $220      Depop $105       Vinted $60            │
+│ Poshmark $220  Depop $105  Vinted $60  eBay $0           │
 │                                                          │
 │ Offers 2           Messages 3      To delist 1           │
 │                                                          │

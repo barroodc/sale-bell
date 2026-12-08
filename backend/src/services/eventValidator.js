@@ -6,7 +6,7 @@ export function validateMarketplaceEvent(event) {
 
     const {id, platform, type, itemName, amount, currency, timestamp} = event;
 
-    const allowedPlatforms = ["poshmark", "depop", "vinted"];
+    const allowedPlatforms = ["poshmark", "depop", "vinted", "ebay"];
     const allowedTypes = ["sale", "offer", "message"];
 
     if (typeof id !== "string" || id.trim() === "") {

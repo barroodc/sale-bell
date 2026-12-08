@@ -8,7 +8,7 @@ The MVP is email-first, provider-independent and read-only toward marketplaces. 
 
 ```mermaid
 flowchart TD
-    P[Poshmark / Depop / Vinted] --> E[Authorized notification inbox]
+    P[Poshmark / Depop / Vinted / eBay] --> E[Authorized notification inbox]
     E --> A[Apps Script email adapter]
     P -. optional authorized connection .-> F[FLUF Connect]
     F -. HTTPS webhook / REST .-> W[Future authenticated backend endpoint]
@@ -65,7 +65,7 @@ Versioned JSON. Example (synthetic):
 }
 ```
 
-Required fields: `schemaVersion`, `eventId`, `eventType`, `source`, `sourceEventId`, `marketplace`, `receivedAt`. `occurredAt` may be null if the source does not supply an event timestamp; record timestamp provenance and use received time as an explicitly labeled fallback in MVP. Identifiers are opaque strings. Other fields are nullable as appropriate. Validate allowed marketplaces (`poshmark`, `depop`, `vinted`), currency, timestamp and amount bounds; reject unknown major schema versions. Avoid sending raw email bodies or customer details to the device.
+Required fields: `schemaVersion`, `eventId`, `eventType`, `source`, `sourceEventId`, `marketplace`, `receivedAt`. `occurredAt` may be null if the source does not supply an event timestamp; record timestamp provenance and use received time as an explicitly labeled fallback in MVP. Identifiers are opaque strings. Other fields are nullable as appropriate. Validate allowed marketplaces (`poshmark`, `depop`, `vinted`, `ebay`), currency, timestamp and amount bounds; reject unknown major schema versions. Avoid sending raw email bodies or customer details to the device.
 
 | Event type | Use |
 |---|---|
@@ -119,7 +119,12 @@ Example device projection (synthetic):
   "timezone": "America/New_York",
   "week": { "grossMinor": 38500, "saleCount": 12, "itemsSold": 12, "missingAmountCount": 0 },
   "month": { "grossMinor": 128500, "saleCount": 40, "itemsSold": 40, "missingAmountCount": 0 },
-  "weeklyByMarketplace": { "poshmark": 22000, "depop": 10500, "vinted": 6000 },
+  "weeklyByMarketplace": {
+    "poshmark": 22000,
+    "depop": 10500,
+    "vinted": 6000,
+    "ebay": 0
+  },
   "bestWeekMinor": 52000,
   "pendingOffers": 2,
   "pendingMessages": 3,
@@ -133,6 +138,7 @@ Null means unavailable, not zero. Counts refer to tracked alerts, not marketplac
 
 | Marketplace | Email alert coverage | Visibility / inventory approach |
 |---|---|---|
+| eBay | Sales, offers and messages to validate individually | Listing review reminders; manual removal checklist; official API integration to evaluate |
 | Poshmark | Sales, offers and messages to validate individually | Native sharing/bulk sharing; manual removal checklist |
 | Depop | Sales, offers and messages to validate individually | Review/optimization reminders; manual removal checklist |
 | Vinted | Sales, offers and messages to validate individually | Review reminders; no automated reposting or paid bumps |

@@ -38,10 +38,21 @@ const timeStampIsANumber = {
 }
 
 
-test("accepts a valid event", () => {
-    const result = validateMarketplaceEvent(validEvent);
+test("accepts events from all supported platforms", () => {
+    const platforms = ["poshmark", "depop", "vinted", "ebay"];
 
-    assert.equal(result, true);
+    for (const platform of platforms) {
+        const eventWithPlatform = {
+            ...validEvent,
+            platform
+        };
+
+        const result = validateMarketplaceEvent(eventWithPlatform);
+
+        assert.equal(result, true, `Failed to validate platform: ${platform}`);
+    }
+
+
 });
 
 test("rejects an unsupported platform", () => {

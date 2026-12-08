@@ -6,7 +6,7 @@ import { simulateMarketplaceEvents } from "../src/services/eventSimulator.js";
 test("separates valid and invalid events", () => {
     const result = simulateMarketplaceEvents(mockEvents);
 
-    assert.equal(result.validEvents.length, 4);
+    assert.equal(result.validEvents.length, 5);
     assert.equal(result.invalidEvents.length, 1);
 });
 
