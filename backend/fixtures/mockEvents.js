@@ -40,5 +40,14 @@ export const mockEvents = [
         amount: 45,
         currency: "USD",
         timestamp: "2026-12-03T14:00:00Z"
+    },
+    {
+        id: "evt-005",
+        platform: "ebay",
+        type: "sale",
+        itemName: "Vintage Leather Jacket",
+        amount: 65,
+        currency: "USD",
+        timestamp: "2026-12-07T17:00:00Z"
     }
 ];

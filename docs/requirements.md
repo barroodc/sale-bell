@@ -4,8 +4,7 @@
 
 ## 1. Objective
 
-Give a single seller a simple, portable view of resale activity across Poshmark, Depop and Vinted without needing to constantly check multiple apps. Prioritize reliability, discretion and a polished gift experience over breadth of automation.
-
+Give a single seller a simple, portable view of resale activity across Poshmark, Depop, Vinted and eBay without needing to constantly check multiple apps. Prioritize reliability, discretion and a polished gift experience over breadth of automation.
 ## 2. Scope and acceptance criteria
 
 Priority definitions: **P0** = Level 1 core; **P1** = Level 1 stretch or Level 2; **P2** = future, not committed. Conditional P0 requirements depend on validated marketplace event availability; unsupported features must be labeled honestly rather than simulated as live functionality.
