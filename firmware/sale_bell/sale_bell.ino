@@ -218,10 +218,9 @@ void handleMarketplaceEvent(MarketplaceEvent event) {
     }
 }
 
-
 //Generate fake marketplace event
 void simulateEvent() {
-    int eventType = eventCount % 3;
+    int eventType = eventCount % 4;
     eventCount++;
 
     String eventId = "evt-" + String(eventCount);
@@ -248,13 +247,24 @@ void simulateEvent() {
 
         handleMarketplaceEvent(event);
 
-    } else {
+    } else if (eventType == 2) {
         MarketplaceEvent event = {
             eventId,
             "vinted",
             "message",
             "",
             0
+        };
+
+        handleMarketplaceEvent(event);
+
+    } else {
+        MarketplaceEvent event = {
+            eventId,
+            "ebay",
+            "sale",
+            "Vintage Leather Jacket",
+            6500
         };
 
         handleMarketplaceEvent(event);
