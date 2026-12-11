@@ -45,6 +45,13 @@ static void onCloudMessage(
     String type = doc["type"] | "";
     String itemName = doc["itemName"] | "";
     String currency = doc["currency"] | "";
+    const String timestamp = doc["timestamp"] | "";
+
+    // Check that the event has a timestamp
+    if (timestamp.length() == 0) {
+        Serial.println("Missing event timestamp");
+        return;
+    }
 
     // Check that the event has an ID
     if (id.length() == 0) {
@@ -95,7 +102,8 @@ static void onCloudMessage(
         platform,
         type,
         itemName,
-        amountCents
+        amountCents,
+        timestamp
     };
 
     // Pass the event to our existing event handler

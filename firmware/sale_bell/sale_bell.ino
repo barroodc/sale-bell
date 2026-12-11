@@ -3,6 +3,8 @@
 #include "saleBellNetwork.h"
 #include "saleBellCloud.h"
 #include "marketplaceEvent.h"
+#include "saleBellStorage.h"
+#include "saleBellMode.h"
 
 // Keep track of dashboard activity
 int salesTotalCents = 0;
@@ -11,6 +13,7 @@ int messageCount = 0;
 int eventCount = 0;
 
 bool isMuted = false;
+bool isRestoringHistory = false;
 
 String latestActivity = "No activity yet";
 String latestDetails = "Waiting for an event";
@@ -96,7 +99,9 @@ void drawDashboard() {
 
     M5.Display.setTextSize(2);
     M5.Display.drawCenterString(
-        "Today's activity - Demo mode",
+        (SALE_BELL_DEMO_MODE
+    ? "Demo activity"
+    : "Live setup required"),
         screenWidth / 2, 105
     );
 
@@ -199,6 +204,10 @@ void handleMarketplaceEvent(MarketplaceEvent event) {
     latestDetails = "You received a new message";
     }
 
+    if (isRestoringHistory) {
+    return;
+    }
+
     drawDashboard();
 
     if (!isMuted) {
@@ -214,6 +223,11 @@ void handleMarketplaceEvent(MarketplaceEvent event) {
 
 //Generate fake marketplace event
 void simulateEvent() {
+
+    if (!SALE_BELL_DEMO_MODE) {
+    return;
+    }
+
     int eventType = eventCount % 4;
     eventCount++;
 
@@ -265,11 +279,42 @@ void simulateEvent() {
     }
 }
 
+void handleCloudMarketplaceEvent(MarketplaceEvent event) {
+
+    // Our current cloud feed contains test events only
+    if (!SALE_BELL_DEMO_MODE) {
+        Serial.println("Test cloud event ignored in live mode");
+        return;
+    }
+
+    if (hasSavedMarketplaceEvent(event)) {
+        Serial.println("Duplicate marketplace event ignored");
+        return;
+    }
+
+    if (!saveMarketplaceEvent(event)) {
+        Serial.println("Cloud event could not be saved");
+        return;
+    }
+
+    handleMarketplaceEvent(event);
+}
+
 void setup() {
     auto cfg = M5.config();
     M5.begin(cfg);
 
     Serial.begin(115200);
+
+
+    if (initializeStorage()) {
+    isRestoringHistory = true;
+
+    restoreMarketplaceEvents(handleMarketplaceEvent);
+
+    isRestoringHistory = false;
+    }
+
 
     M5.Speaker.setVolume(64);
     M5.Display.setRotation(1);
@@ -294,7 +339,7 @@ void setup() {
 
     drawDashboard();
     connectWiFi();
-    setupCloud(handleMarketplaceEvent);
+    setupCloud(handleCloudMarketplaceEvent);
 }
 
 void loop() {
