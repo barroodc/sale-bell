@@ -8,4 +8,5 @@ struct MarketplaceEvent {
     String type;
     String itemName;
     int amountCents;
+    String timestamp;
 };
