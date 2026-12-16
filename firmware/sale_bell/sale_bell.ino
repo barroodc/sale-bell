@@ -9,6 +9,7 @@
 #include "saleBellReports.h"
 #include "saleBellNavigation.h"
 #include "saleBellSettings.h"
+#include "saleBellCloset.h"
 
 // Dashboard activity
 int64_t salesTotalCents = 0;
@@ -348,6 +349,9 @@ void drawCurrentScreen() {
         case SaleBellScreen::Records:
             drawRecordsScreen();
             break;
+        case SaleBellScreen::Closet:
+            drawClosetScreen();
+            break;
         case SaleBellScreen::Settings:
             drawSettingsScreen();
             break;
@@ -404,21 +408,16 @@ void simulateEvent() {
 }
 
 void handleCloudMarketplaceEvent(MarketplaceEvent event) {
-
     if (hasSavedMarketplaceEvent(event)) {
         Serial.println("Duplicate marketplace event ignored");
         return;
     }
-
     if (!saveMarketplaceEvent(event)) {
         Serial.println("Cloud event could not be saved");
         return;
     }
-
     recordReportEvent(event);
-
     handleMarketplaceEvent(event);
-
     printSalesReport();
 }
 
@@ -453,6 +452,7 @@ void setup() {
     eventButtonX = 30;
     muteButtonX = eventButtonX + buttonWidth + 20;
 
+    initializeCloset();
     initializeReports();
     if (initializeStorage()) {
         isRestoringHistory = true;
@@ -480,7 +480,8 @@ void loop() {
             printSalesReport();
             initialReportPrinted = true;
         }
-        if (getCurrentScreen() == SaleBellScreen::Reports) drawCurrentScreen();
+        if (getCurrentScreen() == SaleBellScreen::Reports ||
+            getCurrentScreen() == SaleBellScreen::Closet) drawCurrentScreen();
     }
 
     auto touch = M5.Touch.getDetail();
@@ -488,6 +489,7 @@ void loop() {
         // Navigation takes priority over all screen-specific buttons.
         if (handleNavigationTap(touch.x, touch.y)) {
             modeChangeArmed = false;
+            resetClosetView();
             drawCurrentScreen();
         } else if (getCurrentScreen() == SaleBellScreen::Home) {
             if (touch.x >= eventButtonX &&
@@ -504,6 +506,8 @@ void loop() {
                     drawCurrentScreen();
                 }
             }
+        } else if (getCurrentScreen() == SaleBellScreen::Closet) {
+            if (handleClosetTap(touch.x, touch.y)) drawCurrentScreen();
         } else if (getCurrentScreen() == SaleBellScreen::Settings) {
             if (handleSettingsTap(touch.x, touch.y)) drawCurrentScreen();
         }

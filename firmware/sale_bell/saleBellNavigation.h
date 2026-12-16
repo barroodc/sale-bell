@@ -6,6 +6,7 @@ enum class SaleBellScreen {
     Activity,
     Reports,
     Records,
+    Closet,
     Settings
 };
 
