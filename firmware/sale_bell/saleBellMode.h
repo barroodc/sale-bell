@@ -1,3 +1,7 @@
 #pragma once
+#include "saleBellSettings.h"
 
-constexpr bool SALE_BELL_DEMO_MODE = true;
+// Settings must be loaded before selecting the history file.
+inline bool isDemoMode() {
+    return getSettings().demoMode;
+}

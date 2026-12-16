@@ -8,13 +8,13 @@
 #include "saleBellMode.h"
 #include "saleBellReports.h"
 #include "saleBellNavigation.h"
+#include "saleBellSettings.h"
 
 // Dashboard activity
 int64_t salesTotalCents = 0;
 int offerCount = 0;
 int messageCount = 0;
 int eventCount = 0;
-bool isMuted = false;
 bool isRestoringHistory = false;
 String latestActivity = "No activity yet";
 String latestDetails = "Waiting for an event";
@@ -82,8 +82,9 @@ void drawHeader(const String& title) {
     M5.Display.fillRect(0, 0, screenWidth, 80, pink);
     M5.Display.setTextColor(darkPink);
     drawFittedText(title, screenWidth / 2, 20, 4, screenWidth - 60);
-    drawFittedText(SALE_BELL_DEMO_MODE ? "Demo activity" : "Live setup required",
-                   screenWidth / 4, 96, 2, screenWidth / 2 - 30);
+    String modeLabel = isDemoMode() ? "Demo activity" : "Live setup required";
+    if (getSettings().workMode) modeLabel += " | Work Mode";
+    drawFittedText(modeLabel, screenWidth / 4, 96, 2, screenWidth / 2 - 30);
     drawWiFiStatus();
 }
 
@@ -116,14 +117,18 @@ void drawDashboard() {
     drawFittedText(latestDetails, screenWidth / 2, 440, 2, screenWidth - 100);
 
     M5.Display.fillRoundRect(eventButtonX, buttonY, buttonWidth,
-                             buttonHeight, 20, SALE_BELL_DEMO_MODE ? pink : lightGold);
-    drawFittedText(SALE_BELL_DEMO_MODE ? "Simulate event" : "Demo disabled",
+                             buttonHeight, 20, isDemoMode() ? pink : lightGold);
+    drawFittedText(isDemoMode() ? "Simulate event" : "Demo disabled",
                    eventButtonX + buttonWidth / 2, buttonY + 28, 3, buttonWidth - 30);
-    uint16_t muteColor = isMuted ? M5.Display.color565(221, 212, 212) : lightGreen;
+    uint16_t muteColor = notificationsAudible() ? lightGreen
+        : M5.Display.color565(221, 212, 212);
     M5.Display.fillRoundRect(muteButtonX, buttonY, buttonWidth,
                              buttonHeight, 20, muteColor);
-    drawFittedText(isMuted ? "Sound: OFF" : "Sound: ON",
-                   muteButtonX + buttonWidth / 2, buttonY + 28, 3, buttonWidth - 30);
+    String soundLabel = getSettings().workMode ? "Work Mode: ON" :
+        getSettings().muted ? "Sound: OFF" :
+        getSettings().volumePercent == 0 ? "Volume: 0%" : "Sound: ON";
+    drawFittedText(soundLabel, muteButtonX + buttonWidth / 2,
+                   buttonY + 28, 3, buttonWidth - 30);
 }
 
 // REPORTS SCREEN
@@ -225,6 +230,109 @@ void drawActivityScreen() {
     }
 }
 
+// SETTINGS SCREEN
+// All hit regions are shared between drawing and touch handling.
+static constexpr int SOUND_ROW_Y = 135;
+static constexpr int WORK_ROW_Y = 250;
+static constexpr int VOLUME_ROW_Y = 365;
+static constexpr int MODE_ROW_Y = 480;
+static constexpr int SETTINGS_ROW_HEIGHT = 100;
+static bool modeChangeArmed = false;
+
+void applySoundSettings() {
+    int percent = getSettings().volumePercent;
+    M5.Speaker.setVolume(static_cast<uint8_t>((percent * 255 + 50) / 100));
+    if (!notificationsAudible()) M5.Speaker.stop();
+}
+
+void drawSettingsScreen() {
+    drawHeader("Settings");
+    const auto& settings = getSettings();
+    int margin = 30;
+    int width = screenWidth - 2 * margin;
+    int left = screenWidth / 4;
+    int right = screenWidth * 3 / 4;
+    M5.Display.fillRoundRect(margin, SOUND_ROW_Y, width, SETTINGS_ROW_HEIGHT, 20, white);
+    M5.Display.fillRoundRect(margin, WORK_ROW_Y, width, SETTINGS_ROW_HEIGHT, 20, white);
+    M5.Display.fillRoundRect(margin, VOLUME_ROW_Y, width, SETTINGS_ROW_HEIGHT, 20, white);
+    M5.Display.fillRoundRect(margin, MODE_ROW_Y, width, SETTINGS_ROW_HEIGHT, 20, white);
+    M5.Display.setTextColor(darkPink);
+    drawFittedText("Notification sound", left, SOUND_ROW_Y + 22, 3, screenWidth / 2 - 65);
+    drawFittedText("Tap to change", left, SOUND_ROW_Y + 67, 2, screenWidth / 2 - 65);
+    drawFittedText("Work Mode", left, WORK_ROW_Y + 22, 3, screenWidth / 2 - 65);
+    drawFittedText("Receive activity silently", left, WORK_ROW_Y + 67, 2, screenWidth / 2 - 65);
+    M5.Display.fillRoundRect(screenWidth / 2 + 20, SOUND_ROW_Y + 18,
+        screenWidth / 2 - 70, 74, 16, settings.muted ? lightGold : lightGreen);
+    M5.Display.fillRoundRect(screenWidth / 2 + 20, WORK_ROW_Y + 18,
+        screenWidth / 2 - 70, 74, 16, settings.workMode ? lightGreen : lightPink);
+    drawFittedText(settings.muted ? "OFF" : "ON", right, SOUND_ROW_Y + 40, 4, screenWidth / 2 - 90);
+    drawFittedText(settings.workMode ? "ON" : "OFF", right, WORK_ROW_Y + 40, 4, screenWidth / 2 - 90);
+    drawFittedText("Volume", left, VOLUME_ROW_Y + 36, 3, screenWidth / 2 - 65);
+    int controlLeft = screenWidth / 2 + 20;
+    int controlRight = screenWidth - 50;
+    int controlWidth = controlRight - controlLeft;
+    int stepWidth = controlWidth / 4;
+    M5.Display.fillRoundRect(controlLeft, VOLUME_ROW_Y + 18, stepWidth, 74, 16, lightPink);
+    M5.Display.fillRoundRect(controlRight - stepWidth, VOLUME_ROW_Y + 18, stepWidth, 74, 16, lightPink);
+    drawFittedText("-", controlLeft + stepWidth / 2, VOLUME_ROW_Y + 37, 4, stepWidth - 10);
+    drawFittedText("+", controlRight - stepWidth / 2, VOLUME_ROW_Y + 37, 4, stepWidth - 10);
+    drawFittedText(String(settings.volumePercent) + "%", (controlLeft + controlRight) / 2,
+        VOLUME_ROW_Y + 39, 3, controlWidth - 2 * stepWidth - 10);
+    drawFittedText("Data mode", left, MODE_ROW_Y + 18, 3, screenWidth / 2 - 65);
+    drawFittedText("Tap twice to switch and restart", left, MODE_ROW_Y + 58, 2, screenWidth / 2 - 65);
+    M5.Display.fillRoundRect(controlLeft, MODE_ROW_Y + 12,
+        controlWidth, 74, 16, settings.demoMode ? lightPink : lightGreen);
+    drawFittedText(modeChangeArmed ? (settings.demoMode ? "Confirm LIVE" : "Confirm DEMO") :
+        (settings.demoMode ? "DEMO" : "LIVE"), right, MODE_ROW_Y + 35, 3, controlWidth - 20);
+    String status = settings.workMode ? "Work Mode: all notifications silent" :
+        notificationsAudible() ? "Notification sounds enabled" : "Notifications silent";
+    drawFittedText(status, screenWidth / 2, 600, 2, screenWidth - 60);
+}
+
+bool handleSettingsTap(int x, int y) {
+    if (x < 30 || x >= screenWidth - 30) return false;
+    if (y >= MODE_ROW_Y + 12 && y < MODE_ROW_Y + 86 &&
+        x >= screenWidth / 2 + 20 && x < screenWidth - 50) {
+        if (!modeChangeArmed) {
+            modeChangeArmed = true;
+            return true;
+        }
+        modeChangeArmed = false;
+        if (!saveDemoModeForRestart(!isDemoMode())) {
+            drawHeader("Mode change failed");
+            M5.Display.setTextColor(darkPink);
+            drawFittedText("Could not save mode. Try again.", screenWidth / 2,
+                           300, 3, screenWidth - 60);
+            delay(1500);
+            return true;
+        }
+        M5.Speaker.stop();
+        drawHeader("Switching mode");
+        M5.Display.setTextColor(darkPink);
+        drawFittedText("Restarting...", screenWidth / 2, 300, 3, screenWidth - 60);
+        delay(500);
+        ESP.restart();
+        return true;
+    }
+    modeChangeArmed = false;
+    if (y >= SOUND_ROW_Y && y < SOUND_ROW_Y + SETTINGS_ROW_HEIGHT) {
+        setMuted(!getSettings().muted);
+    } else if (y >= WORK_ROW_Y && y < WORK_ROW_Y + SETTINGS_ROW_HEIGHT) {
+        setWorkMode(!getSettings().workMode);
+    } else if (y >= VOLUME_ROW_Y + 18 && y < VOLUME_ROW_Y + 92) {
+        int left = screenWidth / 2 + 20;
+        int right = screenWidth - 50;
+        int stepWidth = (right - left) / 4;
+        if (x >= left && x < left + stepWidth) {
+            setVolumePercent(static_cast<int>(getSettings().volumePercent) - 10);
+        } else if (x >= right - stepWidth && x < right) {
+            setVolumePercent(static_cast<int>(getSettings().volumePercent) + 10);
+        } else return false;
+    } else return false;
+    applySoundSettings();
+    return true;
+}
+
 // Draw only the currently selected screen
 void drawCurrentScreen() {
     switch (getCurrentScreen()) {
@@ -239,6 +347,9 @@ void drawCurrentScreen() {
             break;
         case SaleBellScreen::Records:
             drawRecordsScreen();
+            break;
+        case SaleBellScreen::Settings:
+            drawSettingsScreen();
             break;
     }
     drawNavigationBar();
@@ -264,7 +375,7 @@ void handleMarketplaceEvent(MarketplaceEvent event) {
     if (isRestoringHistory) return;
 
     drawCurrentScreen();
-    if (!isMuted) {
+    if (notificationsAudible()) {
         if (event.type == "sale") playSaleSound();
         else if (event.type == "offer") playOfferSound();
         else if (event.type == "message") playMessageSound();
@@ -273,7 +384,7 @@ void handleMarketplaceEvent(MarketplaceEvent event) {
 
 // Local simulations are temporary and do not enter saved reports.
 void simulateEvent() {
-    if (!SALE_BELL_DEMO_MODE) return;
+    if (!isDemoMode()) return;
     int eventType = eventCount % 4;
     eventCount++;
     String eventId = "evt-" + String(eventCount);
@@ -293,7 +404,7 @@ void simulateEvent() {
 }
 
 void handleCloudMarketplaceEvent(MarketplaceEvent event) {
-    if (!SALE_BELL_DEMO_MODE) {
+    if (!isDemoMode()) {
         Serial.println("Test cloud event ignored in live mode");
         return;
     }
@@ -319,7 +430,9 @@ void setup() {
     auto cfg = M5.config();
     M5.begin(cfg);
     Serial.begin(115200);
-    M5.Speaker.setVolume(64);
+    initializeSettings();
+    Serial.println(isDemoMode() ? "Active data mode: DEMO" : "Active data mode: LIVE");
+    applySoundSettings();
     M5.Display.setRotation(1);
     screenWidth = M5.Display.width();
     screenHeight = M5.Display.height();
@@ -373,6 +486,7 @@ void loop() {
     if (touch.wasPressed()) {
         // Navigation takes priority over all screen-specific buttons.
         if (handleNavigationTap(touch.x, touch.y)) {
+            modeChangeArmed = false;
             drawCurrentScreen();
         } else if (getCurrentScreen() == SaleBellScreen::Home) {
             if (touch.x >= eventButtonX &&
@@ -382,10 +496,15 @@ void loop() {
             } else if (touch.x >= muteButtonX &&
                        touch.x < muteButtonX + buttonWidth &&
                        touch.y >= buttonY && touch.y < buttonY + buttonHeight) {
-                isMuted = !isMuted;
-                if (isMuted) M5.Speaker.stop();
-                drawCurrentScreen();
+                // Work Mode is a separate override; change it only in Settings.
+                if (!getSettings().workMode) {
+                    setMuted(!getSettings().muted);
+                    applySoundSettings();
+                    drawCurrentScreen();
+                }
             }
+        } else if (getCurrentScreen() == SaleBellScreen::Settings) {
+            if (handleSettingsTap(touch.x, touch.y)) drawCurrentScreen();
         }
     }
     delay(10);

@@ -11,9 +11,7 @@
 static bool storageReady = false;
 static bool historyReady = false;
 
-static const char* EVENTS_FILE = SALE_BELL_DEMO_MODE
-    ? "/events.jsonl"
-    : "/live-events.jsonl";
+static const char* EVENTS_FILE = nullptr;
 
 // Keep track of previously saved marketplace and event IDs
 using EventKey = std::pair<std::string, std::string>;
@@ -29,6 +27,10 @@ static EventKey createEventKey(const MarketplaceEvent& event) {
 }
 
 bool initializeStorage() {
+
+    EVENTS_FILE = isDemoMode()
+        ? "/events.jsonl"
+        : "/live-events.jsonl";
 
     historyReady = false;
     savedEventKeys.clear();
