@@ -3,9 +3,9 @@
 
 static SaleBellScreen currentScreen = SaleBellScreen::Home;
 static constexpr int NAV_HEIGHT = 80;
-static constexpr int SCREEN_COUNT = 5;
+static constexpr int SCREEN_COUNT = 6;
 static const char* SCREEN_LABELS[] = {
-    "Home", "Activity", "Reports", "Records", "Settings"
+    "Home", "Activity", "Reports", "Records", "Closet", "Settings"
 };
 
 SaleBellScreen getCurrentScreen() { return currentScreen; }
@@ -37,7 +37,7 @@ bool handleNavigationTap(int x, int y) {
     int width = M5.Display.width();
     int height = M5.Display.height();
     if (x < 0 || x >= width || y < height - NAV_HEIGHT || y >= height) return false;
-    // Match drawing boundaries even when width is not divisible by five.
+    // Match drawing boundaries even when width is not divisible by the screen count.
     for (int i = 0; i < SCREEN_COUNT; i++) {
         if (x < (i + 1) * width / SCREEN_COUNT) {
             currentScreen = static_cast<SaleBellScreen>(i);
