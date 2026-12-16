@@ -10,6 +10,7 @@
 #include "arduino_secrets.h"
 #include "adafruitCertificate.h"
 #include "saleBellReports.h"
+#include "saleBellMode.h"
 
 static WiFiClientSecure secureClient;
 static PubSubClient mqttClient(secureClient);
@@ -26,6 +27,12 @@ static void onCloudMessage(
     byte* payload,
     unsigned int length
 ) {
+
+    if (topic == nullptr || feedTopic != topic) {
+    Serial.println("Unexpected cloud topic ignored");
+    return;
+}
+
     JsonDocument doc;
 
     // Convert incoming JSON text into structured data
@@ -39,6 +46,20 @@ static void onCloudMessage(
         Serial.println("Invalid JSON received");
         return;
     }
+
+    const String source = doc["source"] | "";
+
+    // Live mode requires an explicitly classified marketplace event
+    if (!isDemoMode() && source != "marketplace-email") {
+    Serial.println("Unrecognized live event ignored");
+    return;
+    }
+
+   // Keep live marketplace events out of demo history
+    if (isDemoMode() && source == "marketplace-email") {
+    Serial.println("Live event ignored in demo mode");
+    return;
+   }
 
     // Extract event information
     String id = doc["id"] | "";
@@ -129,8 +150,13 @@ void setupCloud(void (*handler)(MarketplaceEvent)) {
     }
 
     feedTopic = String(AIO_USERNAME)
-                + "/feeds/"
-                + AIO_FEED_KEY;
+            + "/feeds/"
+            + (isDemoMode()
+                ? AIO_FEED_KEY
+                : "sale-bell-live-events");
+
+    Serial.print("Selected cloud feed: ");
+    Serial.println(feedTopic);
 
     cloudReady = true;
 }

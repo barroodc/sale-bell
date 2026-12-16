@@ -230,3 +230,46 @@ function processTestInbox() {
         lock.releaseLock();
     }
 }
+
+function inspectLiveInbox() {
+
+    const liveLabels = [
+        "SaleBell-Live-Poshmark",
+        "SaleBell-Live-Depop",
+        "SaleBell-Live-Vinted",
+        "SaleBell-Live-eBay"
+    ];
+
+    const labels =
+        Gmail.Users.Labels.list("me").labels || [];
+
+    for (const labelName of liveLabels) {
+
+        const label = labels.find(
+            item => item.name === labelName
+        );
+
+        if (!label) {
+            console.log(labelName + ": NOT FOUND");
+            continue;
+        }
+
+        const result = Gmail.Users.Messages.list(
+            "me",
+            {
+                labelIds: [label.id],
+                maxResults: 20
+            }
+        );
+
+        const messages = result.messages || [];
+
+        console.log(
+            labelName + ": " +
+            messages.length + " messages" +
+            (result.nextPageToken ? " (more available)" : "")
+        );
+    }
+
+    console.log("Live inbox inspection complete");
+}
