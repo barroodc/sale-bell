@@ -9,6 +9,7 @@
 #include "saleBellCloud.h"
 #include "arduino_secrets.h"
 #include "adafruitCertificate.h"
+#include "saleBellReports.h"
 
 static WiFiClientSecure secureClient;
 static PubSubClient mqttClient(secureClient);
@@ -141,7 +142,7 @@ void updateCloud() {
 
     // Synchronize the clock for certificate verification
     if (!clockSyncStarted) {
-        configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+        configTzTime(SALE_BELL_TIME_ZONE,"pool.ntp.org","time.nist.gov");
         clockSyncStarted = true;
     }
 
