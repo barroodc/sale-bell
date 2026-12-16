@@ -404,20 +404,21 @@ void simulateEvent() {
 }
 
 void handleCloudMarketplaceEvent(MarketplaceEvent event) {
-    if (!isDemoMode()) {
-        Serial.println("Test cloud event ignored in live mode");
-        return;
-    }
+
     if (hasSavedMarketplaceEvent(event)) {
         Serial.println("Duplicate marketplace event ignored");
         return;
     }
+
     if (!saveMarketplaceEvent(event)) {
         Serial.println("Cloud event could not be saved");
         return;
     }
+
     recordReportEvent(event);
+
     handleMarketplaceEvent(event);
+
     printSalesReport();
 }
 
