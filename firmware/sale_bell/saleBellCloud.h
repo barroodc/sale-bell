@@ -2,5 +2,7 @@
 
 #include "marketplaceEvent.h"
 
-void setupCloud(void (*handler)(MarketplaceEvent));
+// True means saved, already saved, or intentionally ignored. False means retry.
+void setupCloud(bool (*handler)(MarketplaceEvent, bool recovered));
 void updateCloud();
+void resetCloudConnection();

@@ -10,6 +10,7 @@
 #include "saleBellNavigation.h"
 #include "saleBellSettings.h"
 #include "saleBellCloset.h"
+#include "saleBellWiFiSettings.h"
 
 // Dashboard activity
 int64_t salesTotalCents = 0;
@@ -189,15 +190,39 @@ void drawRecordsScreen() {
                    575, 2, screenWidth - 60);
 }
 
-// Add an event to recent activity
-void rememberActivity(const MarketplaceEvent& event) {
-    for (int i = MAX_RECENT_EVENTS - 1; i > 0; i--) {
+// Normalize UTC timestamp fractions so dates with and without milliseconds
+// sort consistently, even when older events arrive during a recovery.
+String sortableTimestamp(String timestamp) {
+    if (timestamp.endsWith("Z")) timestamp.remove(timestamp.length() - 1);
+    if (timestamp.length() == 19) timestamp += ".";
+    if (timestamp.length() >= 20 && timestamp[19] == '.') {
+        while (timestamp.length() < 29) timestamp += '0';
+    }
+    return timestamp;
+}
+
+// Keep the newest events visible, even if historical pages arrive out of order.
+bool rememberActivity(const MarketplaceEvent& event, bool historical) {
+    int position = 0;
+    if (event.timestamp.length() > 0) {
+        String key = sortableTimestamp(event.timestamp);
+        while (position < recentEventCount) {
+            const String& existing = recentEvents[position].timestamp;
+            if (existing.length() == 0) {
+                if (!historical) break;
+            } else if (key.compareTo(sortableTimestamp(existing)) >= 0) {
+                break;
+            }
+            position++;
+        }
+    }
+    if (position >= MAX_RECENT_EVENTS) return false;
+    if (recentEventCount < MAX_RECENT_EVENTS) recentEventCount++;
+    for (int i = recentEventCount - 1; i > position; i--) {
         recentEvents[i] = recentEvents[i - 1];
     }
-    recentEvents[0] = event;
-    if (recentEventCount < MAX_RECENT_EVENTS) {
-        recentEventCount++;
-    }
+    recentEvents[position] = event;
+    return position == 0;
 }
 
 // ACTIVITY SCREEN
@@ -239,6 +264,7 @@ static constexpr int VOLUME_ROW_Y = 365;
 static constexpr int MODE_ROW_Y = 480;
 static constexpr int SETTINGS_ROW_HEIGHT = 100;
 static bool modeChangeArmed = false;
+static bool wifiSettingsOpen = false;
 
 void applySoundSettings() {
     int percent = getSettings().volumePercent;
@@ -285,13 +311,18 @@ void drawSettingsScreen() {
         controlWidth, 74, 16, settings.demoMode ? lightPink : lightGreen);
     drawFittedText(modeChangeArmed ? (settings.demoMode ? "Confirm LIVE" : "Confirm DEMO") :
         (settings.demoMode ? "DEMO" : "LIVE"), right, MODE_ROW_Y + 35, 3, controlWidth - 20);
-    String status = settings.workMode ? "Work Mode: all notifications silent" :
-        notificationsAudible() ? "Notification sounds enabled" : "Notifications silent";
-    drawFittedText(status, screenWidth / 2, 600, 2, screenWidth - 60);
+    M5.Display.fillRoundRect(margin, 590, width, 42, 12, lightPink);
+    drawFittedText("Wi-Fi settings", screenWidth / 2, 602, 3, width - 30);
 }
 
 bool handleSettingsTap(int x, int y) {
     if (x < 30 || x >= screenWidth - 30) return false;
+    if (y >= 590 && y < 632) {
+        modeChangeArmed = false;
+        wifiSettingsOpen = true;
+        openWiFiSettings();
+        return true;
+    }
     if (y >= MODE_ROW_Y + 12 && y < MODE_ROW_Y + 86 &&
         x >= screenWidth / 2 + 20 && x < screenWidth - 50) {
         if (!modeChangeArmed) {
@@ -353,13 +384,14 @@ void drawCurrentScreen() {
             drawClosetScreen();
             break;
         case SaleBellScreen::Settings:
-            drawSettingsScreen();
+            if (wifiSettingsOpen) drawWiFiSettings();
+            else drawSettingsScreen();
             break;
     }
     drawNavigationBar();
 }
 
-void handleMarketplaceEvent(MarketplaceEvent event) {
+void handleMarketplaceEvent(MarketplaceEvent event, bool historical) {
     if (event.type == "sale") {
         salesTotalCents += event.amountCents;
     } else if (event.type == "offer") {
@@ -370,13 +402,15 @@ void handleMarketplaceEvent(MarketplaceEvent event) {
         return;
     }
 
-    rememberActivity(event);
-    latestActivity = String("New ") + platformLabel(event.platform) + " " + event.type;
-    latestDetails = event.type == "message"
-        ? "You received a new message"
-        : event.itemName + " - " + formatMoney(event.amountCents);
+    if (rememberActivity(event, historical)) {
+        latestActivity = String("New ") + platformLabel(event.platform) + " " + event.type;
+        latestDetails = event.type == "message"
+            ? "You received a new message"
+            : event.itemName + " - " + formatMoney(event.amountCents);
+    }
 
-    if (isRestoringHistory) return;
+    // Recovered and restored notifications are silent.
+    if (isRestoringHistory || historical) return;
 
     drawCurrentScreen();
     if (notificationsAudible()) {
@@ -394,36 +428,42 @@ void simulateEvent() {
     String eventId = "evt-" + String(eventCount);
     if (eventType == 0) {
         MarketplaceEvent event = {eventId, "poshmark", "sale", "Vintage Denim Jacket", 4500, ""};
-        handleMarketplaceEvent(event);
+        handleMarketplaceEvent(event, false);
     } else if (eventType == 1) {
         MarketplaceEvent event = {eventId, "depop", "offer", "Black Shoulder Bag", 3200, ""};
-        handleMarketplaceEvent(event);
+        handleMarketplaceEvent(event, false);
     } else if (eventType == 2) {
         MarketplaceEvent event = {eventId, "vinted", "message", "", 0, ""};
-        handleMarketplaceEvent(event);
+        handleMarketplaceEvent(event, false);
     } else {
         MarketplaceEvent event = {eventId, "ebay", "sale", "Vintage Leather Jacket", 6500, ""};
-        handleMarketplaceEvent(event);
+        handleMarketplaceEvent(event, false);
     }
 }
 
-void handleCloudMarketplaceEvent(MarketplaceEvent event) {
+bool handleCloudMarketplaceEvent(MarketplaceEvent event, bool recovered) {
     if (hasSavedMarketplaceEvent(event)) {
-        Serial.println("Duplicate marketplace event ignored");
-        return;
+        if (!recovered) Serial.println("Duplicate marketplace event ignored");
+        return true;
     }
     if (!saveMarketplaceEvent(event)) {
         Serial.println("Cloud event could not be saved");
-        return;
+        return false;
     }
     recordReportEvent(event);
-    handleMarketplaceEvent(event);
+    handleMarketplaceEvent(event, recovered);
+    if (recovered) {
+        Serial.printf("Recovered marketplace event: %s %s\n",
+                      event.platform.c_str(), event.type.c_str());
+        drawCurrentScreen();
+    }
     printSalesReport();
+    return true;
 }
 
 void handleRestoredMarketplaceEvent(MarketplaceEvent event) {
     recordReportEvent(event);
-    handleMarketplaceEvent(event);
+    handleMarketplaceEvent(event, true);
 }
 
 void setup() {
@@ -466,8 +506,14 @@ void setup() {
 
 void loop() {
     M5.update();
-    if (updateWiFiStatus()) drawWiFiStatus();
-    updateCloud();
+    bool wifiStatusChanged = updateWiFiStatus();
+    bool scanChanged = updateWiFiSettings();
+    if (getCurrentScreen() == SaleBellScreen::Settings && wifiSettingsOpen) {
+        if (wifiStatusChanged || scanChanged) drawCurrentScreen();
+    } else if (wifiStatusChanged) {
+        drawWiFiStatus();
+    }
+    if (!wifiChangeInProgress()) updateCloud();
 
     // Refresh time-based reports once the clock synchronizes and each minute.
     static bool initialReportPrinted = false;
@@ -489,6 +535,8 @@ void loop() {
         // Navigation takes priority over all screen-specific buttons.
         if (handleNavigationTap(touch.x, touch.y)) {
             modeChangeArmed = false;
+            wifiSettingsOpen = false;
+            closeWiFiSettings();
             resetClosetView();
             drawCurrentScreen();
         } else if (getCurrentScreen() == SaleBellScreen::Home) {
@@ -509,7 +557,17 @@ void loop() {
         } else if (getCurrentScreen() == SaleBellScreen::Closet) {
             if (handleClosetTap(touch.x, touch.y)) drawCurrentScreen();
         } else if (getCurrentScreen() == SaleBellScreen::Settings) {
-            if (handleSettingsTap(touch.x, touch.y)) drawCurrentScreen();
+            if (wifiSettingsOpen) {
+                if (wifiSettingsBackTapped(touch.x, touch.y)) {
+                    closeWiFiSettings();
+                    wifiSettingsOpen = false;
+                    drawCurrentScreen();
+                } else if (handleWiFiSettingsTap(touch.x, touch.y)) {
+                    drawCurrentScreen();
+                }
+            } else if (handleSettingsTap(touch.x, touch.y)) {
+                drawCurrentScreen();
+            }
         }
     }
     delay(10);
