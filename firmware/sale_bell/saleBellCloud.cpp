@@ -11,6 +11,7 @@
 #include "adafruitCertificate.h"
 #include "saleBellReports.h"
 #include "saleBellMode.h"
+#include "saleBellRecovery.h"
 
 static WiFiClientSecure secureClient;
 static PubSubClient mqttClient(secureClient);
@@ -19,32 +20,26 @@ static String feedTopic;
 static unsigned long lastConnectionAttempt = 0;
 static bool clockSyncStarted = false;
 static bool cloudReady = false;
-static void (*eventHandler)(MarketplaceEvent) = nullptr;
+static bool wifiWasConnected = false;
+static bool (*eventHandler)(MarketplaceEvent, bool) = nullptr;
 
-// Runs whenever a cloud message arrives
-static void onCloudMessage(
-    char* topic,
-    byte* payload,
-    unsigned int length
-) {
-
-    if (topic == nullptr || feedTopic != topic) {
-    Serial.println("Unexpected cloud topic ignored");
-    return;
-}
-
+// Both MQTT and historical REST data use the same validation path.
+// Malformed or wrong-mode records are intentionally ignored; only a storage
+// failure requests a recovery retry.
+static bool processPayload(const char* payload, size_t length, bool recovered) {
     JsonDocument doc;
 
     // Convert incoming JSON text into structured data
     DeserializationError error = deserializeJson(
         doc,
-        reinterpret_cast<const char*>(payload),
+        payload,
         length
     );
 
     if (error) {
+        if (error == DeserializationError::NoMemory) return false;
         Serial.println("Invalid JSON received");
-        return;
+        return true;
     }
 
     const String source = doc["source"] | "";
@@ -52,13 +47,13 @@ static void onCloudMessage(
     // Live mode requires an explicitly classified marketplace event
     if (!isDemoMode() && source != "marketplace-email") {
     Serial.println("Unrecognized live event ignored");
-    return;
+    return true;
     }
 
    // Keep live marketplace events out of demo history
     if (isDemoMode() && source == "marketplace-email") {
     Serial.println("Live event ignored in demo mode");
-    return;
+    return true;
    }
 
     // Extract event information
@@ -72,12 +67,12 @@ static void onCloudMessage(
     // Check that the event has a timestamp
     if (timestamp.length() == 0) {
         Serial.println("Missing event timestamp");
-        return;
+        return true;
     }
 
     // Check that the event has an ID
     if (id.length() == 0) {
-        return;
+        return true;
     }
 
     // Check that the marketplace is supported
@@ -85,14 +80,14 @@ static void onCloudMessage(
         platform != "depop" &&
         platform != "vinted" &&
         platform != "ebay") {
-        return;
+        return true;
     }
 
     // Check that the event type is supported
     if (type != "sale" &&
         type != "offer" &&
         type != "message") {
-        return;
+        return true;
     }
 
     int amountCents = 0;
@@ -102,7 +97,7 @@ static void onCloudMessage(
 
         if (!doc["amount"].is<double>() ||
             currency != "USD") {
-            return;
+            return true;
         }
 
         double amount = doc["amount"].as<double>();
@@ -110,7 +105,7 @@ static void onCloudMessage(
         if (!isfinite(amount) ||
             amount < 0 ||
             amount > 1000000) {
-            return;
+            return true;
         }
 
         amountCents = static_cast<int>(
@@ -128,14 +123,25 @@ static void onCloudMessage(
         timestamp
     };
 
-    // Pass the event to our existing event handler
-    if (eventHandler != nullptr) {
-        eventHandler(event);
-        Serial.println("Cloud event forwarded to handler");
+    return eventHandler != nullptr && eventHandler(event, recovered);
+}
+
+static bool handleRecoveredPayload(const char* payload, size_t length) {
+    return processPayload(payload, length, true);
+}
+
+static void onCloudMessage(char* topic, byte* payload, unsigned int length) {
+    if (topic == nullptr || feedTopic != topic) {
+        Serial.println("Unexpected cloud topic ignored");
+        return;
+    }
+    if (!processPayload(reinterpret_cast<const char*>(payload), length, false)) {
+        Serial.println("Cloud event not saved - recovery will retry");
+        scheduleRecovery();
     }
 }
 
-void setupCloud(void (*handler)(MarketplaceEvent)) {
+void setupCloud(bool (*handler)(MarketplaceEvent, bool recovered)) {
     eventHandler = handler;
     secureClient.setCACert(ADAFRUIT_ROOT_CA);
     secureClient.setHandshakeTimeout(5);
@@ -149,11 +155,9 @@ void setupCloud(void (*handler)(MarketplaceEvent)) {
         return;
     }
 
-    feedTopic = String(AIO_USERNAME)
-            + "/feeds/"
-            + (isDemoMode()
-                ? AIO_FEED_KEY
-                : "sale-bell-live-events");
+    String feedKey = isDemoMode() ? AIO_FEED_KEY : "sale-bell-live-events";
+    feedTopic = String(AIO_USERNAME) + "/feeds/" + feedKey;
+    setupRecovery(AIO_USERNAME, AIO_KEY, feedKey, handleRecoveredPayload);
 
     Serial.print("Selected cloud feed: ");
     Serial.println(feedTopic);
@@ -161,10 +165,22 @@ void setupCloud(void (*handler)(MarketplaceEvent)) {
     cloudReady = true;
 }
 
+void resetCloudConnection() {
+    pauseRecovery();
+    // Discard the old MQTT/TLS transport before using a different network.
+    if (mqttClient.connected()) mqttClient.disconnect();
+    secureClient.stop();
+    wifiWasConnected = false;
+    lastConnectionAttempt = millis() - 10000UL;
+}
+
 void updateCloud() {
-    if (!cloudReady || WiFi.status() != WL_CONNECTED) {
+    if (!cloudReady) return;
+    if (WiFi.status() != WL_CONNECTED) {
+        if (wifiWasConnected) resetCloudConnection();
         return;
     }
+    wifiWasConnected = true;
 
     // Synchronize the clock for certificate verification
     if (!clockSyncStarted) {
@@ -179,9 +195,11 @@ void updateCloud() {
 
     // Keep listening if already connected
     if (mqttClient.connected()) {
-        mqttClient.loop();
+        if (mqttClient.loop() && mqttClient.connected()) updateRecovery();
+        else pauseRecovery();
         return;
     }
+    pauseRecovery();
 
     // Limit connection attempts to once every 10 seconds
     if (millis() - lastConnectionAttempt < 10000) {
@@ -204,6 +222,7 @@ void updateCloud() {
 
         if (mqttClient.subscribe(feedTopic.c_str())) {
             Serial.println("Feed subscription requested!");
+            scheduleRecovery();
         } else {
             Serial.println("Subscription failed");
             mqttClient.disconnect();
