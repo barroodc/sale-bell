@@ -1,48 +1,38 @@
 #include <M5Unified.h>
 #include "saleBellNavigation.h"
+#include "saleBellUI.h"
 
 static SaleBellScreen currentScreen = SaleBellScreen::Home;
-static constexpr int NAV_HEIGHT = 80;
-static constexpr int SCREEN_COUNT = 6;
-static const char* SCREEN_LABELS[] = {
-    "Home", "Activity", "Reports", "Records", "Closet", "Settings"
-};
+static constexpr int NAV_HEIGHT=80;
+static constexpr int COUNT=5;
+static const SaleBellScreen tabs[]={SaleBellScreen::Home,SaleBellScreen::Activity,
+    SaleBellScreen::Closet,SaleBellScreen::Reports,SaleBellScreen::Settings};
+static const char* const labels[]={"Home","Inbox","Closet","Reports","Settings"};
+static const UI::Icon icons[]={UI::Icon::Home,UI::Icon::Inbox,UI::Icon::Closet,
+    UI::Icon::Chart,UI::Icon::Settings};
 
-SaleBellScreen getCurrentScreen() { return currentScreen; }
+SaleBellScreen getCurrentScreen(){return currentScreen;}
+void setCurrentScreen(SaleBellScreen screen){currentScreen=screen;}
 
-void drawNavigationBar() {
-    int width = M5.Display.width();
-    int height = M5.Display.height();
-    int navY = height - NAV_HEIGHT;
-    uint16_t cream = M5.Display.color565(255, 245, 233);
-    uint16_t pink = M5.Display.color565(233, 188, 203);
-    uint16_t mauve = M5.Display.color565(110, 75, 91);
-    M5.Display.fillRect(0, navY, width, NAV_HEIGHT, cream);
-    for (int i = 0; i < SCREEN_COUNT; i++) {
-        int left = i * width / SCREEN_COUNT;
-        int right = (i + 1) * width / SCREEN_COUNT;
-        bool selected = static_cast<int>(currentScreen) == i;
-        M5.Display.fillRoundRect(left + 8, navY + 8, right - left - 16,
-                                 NAV_HEIGHT - 16, 12, selected ? pink : cream);
-        M5.Display.setTextColor(mauve);
-        M5.Display.setTextSize(3);
-        if (M5.Display.textWidth(SCREEN_LABELS[i]) > right - left - 24) {
-            M5.Display.setTextSize(2);
-        }
-        M5.Display.drawCenterString(SCREEN_LABELS[i], (left + right) / 2, navY + 27);
+void drawNavigationBar(){
+    int w=M5.Display.width(), y=M5.Display.height()-NAV_HEIGHT;
+    M5.Display.fillRect(0,y,w,NAV_HEIGHT,UI::paper());
+    M5.Display.drawLine(0,y,w-1,y,UI::line());
+    for(int i=0;i<COUNT;i++){
+        int left=i*w/COUNT,right=(i+1)*w/COUNT,cx=(left+right)/2;
+        bool selected=tabs[i]==currentScreen ||
+            (tabs[i]==SaleBellScreen::Reports && currentScreen==SaleBellScreen::Records);
+        if(selected)UI::card(left+10,y+5,right-left-20,NAV_HEIGHT-10,UI::mauve());
+        uint16_t color=selected?UI::white():UI::mauve();
+        UI::icon(icons[i],cx,y+27,35,color);
+        UI::text(labels[i],cx,y+48,UI::Text::Small,color,right-left-25,UI::Align::Center);
     }
 }
-
-bool handleNavigationTap(int x, int y) {
-    int width = M5.Display.width();
-    int height = M5.Display.height();
-    if (x < 0 || x >= width || y < height - NAV_HEIGHT || y >= height) return false;
-    // Match drawing boundaries even when width is not divisible by the screen count.
-    for (int i = 0; i < SCREEN_COUNT; i++) {
-        if (x < (i + 1) * width / SCREEN_COUNT) {
-            currentScreen = static_cast<SaleBellScreen>(i);
-            return true;
-        }
+bool handleNavigationTap(int x,int y){
+    int w=M5.Display.width(),h=M5.Display.height();
+    if(x<0||x>=w||y<h-NAV_HEIGHT||y>=h)return false;
+    for(int i=0;i<COUNT;i++){
+        if(x<(i+1)*w/COUNT){currentScreen=tabs[i];return true;}
     }
     return false;
 }

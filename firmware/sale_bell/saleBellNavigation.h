@@ -11,5 +11,6 @@ enum class SaleBellScreen {
 };
 
 SaleBellScreen getCurrentScreen();
+void setCurrentScreen(SaleBellScreen screen);
 void drawNavigationBar();
 bool handleNavigationTap(int x, int y);
