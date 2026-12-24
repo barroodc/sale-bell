@@ -1,4 +1,5 @@
 #include "saleBellReports.h"
+#include "saleBellMode.h"
 
 #include <map>
 #include <time.h>
@@ -7,6 +8,7 @@
 
 struct DailySales {
     int64_t totalCents = 0;
+    unsigned int count = 0;
     int64_t platformCents[4] = {};
 
     int weekStart = 0;
@@ -17,6 +19,10 @@ static std::map<int, DailySales> dailySales;
 static int64_t lifetimeCents = 0;
 static int64_t bestSaleCents = 0;
 static unsigned int saleCount = 0;
+// Preview sales made before the clock synchronizes are dated once it becomes ready.
+// They are held only in RAM, just like all other on-device preview sales.
+static DailySales undatedPreviewSales;
+static unsigned int previewSaleCount = 0;
 
 // Determine whether a year is a leap year
 static bool isLeapYear(int year) {
@@ -131,60 +137,63 @@ void initializeReports() {
     lifetimeCents = 0;
     bestSaleCents = 0;
     saleCount = 0;
+    undatedPreviewSales = DailySales{};
+    previewSaleCount = 0;
 }
 
-void recordReportEvent(const MarketplaceEvent& event) {
-
-    // Only sales contribute to revenue
-    if (event.type != "sale" || event.amountCents < 0) {
-        return;
-    }
-
-    int platformIndex = getPlatformIndex(event.platform);
-
-    if (platformIndex == -1) {
-        return;
-    }
-
-    time_t timestamp;
-
-    if (!parseTimestamp(event.timestamp, timestamp)) {
-        Serial.println("Invalid report timestamp");
-        return;
-    }
-
-    struct tm localDate = {};
-
-    if (!localtime_r(&timestamp, &localDate)) {
-        return;
-    }
-
-    int year = localDate.tm_year + 1900;
-    int month = localDate.tm_mon + 1;
-
-    int day = dayNumber(
-        year,
-        month,
-        localDate.tm_mday
-    );
-
-    // Weeks begin on Monday
-    int weekStart = day -
-        ((localDate.tm_wday + 6) % 7);
-
-    DailySales& daily = dailySales[day];
-
+// Add a sale to a day's totals and to the session lifetime counters.
+static void addSaleToDaily(DailySales& daily, const MarketplaceEvent& event, int platformIndex) {
     daily.totalCents += event.amountCents;
+    daily.count++;
     daily.platformCents[platformIndex] += event.amountCents;
-    daily.weekStart = weekStart;
-    daily.monthKey = year * 100 + month;
-
     lifetimeCents += event.amountCents;
     saleCount++;
 
     if (event.amountCents > bestSaleCents) {
         bestSaleCents = event.amountCents;
     }
+}
+
+static DailySales& salesForDate(const struct tm& localDate) {
+    int year = localDate.tm_year + 1900;
+    int month = localDate.tm_mon + 1;
+    int day = dayNumber(year, month, localDate.tm_mday);
+    DailySales& daily = dailySales[day];
+    daily.weekStart = day - ((localDate.tm_wday + 6) % 7); // Monday
+    daily.monthKey = year * 100 + month;
+    return daily;
+}
+
+void recordReportEvent(const MarketplaceEvent& event) {
+    if (event.type != "sale" || event.amountCents < 0) return;
+    int platformIndex = getPlatformIndex(event.platform);
+    if (platformIndex == -1) return;
+
+    time_t timestamp;
+    if (!parseTimestamp(event.timestamp, timestamp)) {
+        Serial.println("Invalid report timestamp");
+        return;
+    }
+    struct tm localDate = {};
+    if (!localtime_r(&timestamp, &localDate)) return;
+    addSaleToDaily(salesForDate(localDate), event, platformIndex);
+}
+
+void recordPreviewSale(const MarketplaceEvent& event) {
+    // Live Mode cannot accept on-device simulation. Mode changes restart the
+    // device, which also discards these temporary totals.
+    if (!isDemoMode() || event.type != "sale" || event.amountCents < 0) return;
+    int platformIndex = getPlatformIndex(event.platform);
+    if (platformIndex == -1) return;
+
+    time_t now = time(nullptr);
+    struct tm localDate = {};
+    if (now >= 1735689600 && localtime_r(&now, &localDate)) {
+        addSaleToDaily(salesForDate(localDate), event, platformIndex);
+    } else {
+        addSaleToDaily(undatedPreviewSales, event, platformIndex);
+    }
+    previewSaleCount++;
 }
 
 SalesReport getSalesReport() {
@@ -208,8 +217,20 @@ SalesReport getSalesReport() {
     int today = 0;
     int currentWeek = 0;
     int currentMonth = 0;
+    int monthStart = 0;
 
     if (report.clockReady) {
+        if (undatedPreviewSales.count > 0) {
+            // Assign clockless preview sales to the first synchronized local day.
+            // Lifetime totals were already counted, so only merge daily totals.
+            DailySales& daily = salesForDate(currentDate);
+            daily.totalCents += undatedPreviewSales.totalCents;
+            daily.count += undatedPreviewSales.count;
+            for (int i = 0; i < 4; i++) {
+                daily.platformCents[i] += undatedPreviewSales.platformCents[i];
+            }
+            undatedPreviewSales = DailySales{};
+        }
 
         today = dayNumber(
             currentDate.tm_year + 1900,
@@ -223,6 +244,14 @@ SalesReport getSalesReport() {
         currentMonth =
             (currentDate.tm_year + 1900) * 100
             + currentDate.tm_mon + 1;
+        monthStart = dayNumber(currentDate.tm_year + 1900, currentDate.tm_mon + 1, 1);
+        report.monthDays = daysInMonth(currentDate.tm_year + 1900, currentDate.tm_mon + 1);
+        int streakDay = today;
+        if (!dailySales.count(streakDay)) streakDay--;
+        while (dailySales.count(streakDay) && dailySales.at(streakDay).count > 0) {
+            report.currentStreak++;
+            streakDay--;
+        }
     }
 
     for (const auto& entry : dailySales) {
@@ -246,6 +275,9 @@ SalesReport getSalesReport() {
         if (daily.weekStart == currentWeek) {
 
             report.weekCents += daily.totalCents;
+            report.weekSaleCount += daily.count;
+            int index = day - currentWeek;
+            if (index >= 0 && index < 7) report.weekDailyCents[index] += daily.totalCents;
 
             for (int i = 0; i < 4; i++) {
                 report.weekByPlatform[i] +=
@@ -256,6 +288,9 @@ SalesReport getSalesReport() {
         if (daily.monthKey == currentMonth) {
 
             report.monthCents += daily.totalCents;
+            report.monthSaleCount += daily.count;
+            int index = day - monthStart;
+            if (index >= 0 && index < 31) report.monthDailyCents[index] += daily.totalCents;
 
             for (int i = 0; i < 4; i++) {
                 report.monthByPlatform[i] +=
@@ -284,6 +319,9 @@ void printSalesReport() {
     SalesReport report = getSalesReport();
 
     Serial.println("\n--- SALES REPORT ---");
+    if (previewSaleCount > 0) {
+        Serial.println("DEMO: includes temporary preview sales (not saved)");
+    }
 
     if (report.clockReady) {
 
@@ -337,4 +375,14 @@ void printSalesReport() {
     );
 
     Serial.println("--------------------");
+}
+
+String formatEventLocalTime(const String& timestamp) {
+    if (!timestamp.length()) return "Preview";
+    time_t t;
+    struct tm localDate = {};
+    if (!parseTimestamp(timestamp, t) || !localtime_r(&t, &localDate)) return "--";
+    char buffer[28] = {};
+    if (!strftime(buffer, sizeof(buffer), "%b %d, %I:%M %p", &localDate)) return "--";
+    return String(buffer);
 }

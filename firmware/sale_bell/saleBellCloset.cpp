@@ -1,4 +1,5 @@
 #include <M5Unified.h>
+#include "saleBellUI.h"
 #include <Preferences.h>
 #include <stdint.h>
 #include <string.h>
@@ -44,11 +45,11 @@ bool confirmRemove = false;
 String draft;
 String notice;
 
-uint16_t mauve() { return M5.Display.color565(128, 86, 106); }
-uint16_t blush() { return M5.Display.color565(241, 214, 223); }
-uint16_t sage() { return M5.Display.color565(213, 230, 212); }
-uint16_t gold() { return M5.Display.color565(243, 228, 206); }
-uint16_t paper() { return M5.Display.color565(255, 255, 255); }
+uint16_t mauve() { return UI::mauve(); }
+uint16_t blush() { return UI::paleBlush(); }
+uint16_t sage() { return UI::sage(); }
+uint16_t gold() { return UI::gold(); }
+uint16_t paper() { return UI::paper(); }
 int width() { return M5.Display.width(); }
 int64_t now() { return static_cast<int64_t>(time(nullptr)); }
 bool clockReady() { return now() >= CLOCK_MIN; }
