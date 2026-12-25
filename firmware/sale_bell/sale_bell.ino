@@ -38,11 +38,25 @@ unsigned long saleAlertStarted = 0;
 MarketplaceEvent saleAlertEvent;
 constexpr unsigned long SALE_ALERT_MS = 6500;
 
-// Cache the power reading so normal redraws do not repeatedly query the PMIC.
+// Read power at a fixed interval instead of on every screen redraw.
 constexpr unsigned long BATTERY_REFRESH_MS = 5000;
 constexpr int LOW_BATTERY_PERCENT = 20;
+constexpr int BATTERY_SAMPLE_COUNT = 3;
+
+enum class BatteryState {
+    Unavailable,
+    Checking,
+    Charging,
+    Estimated
+};
+
+BatteryState batteryState = BatteryState::Unavailable;
+
 int batteryPercent = -1;
-bool batteryCharging = false;
+int batterySamples[BATTERY_SAMPLE_COUNT] = {};
+int batterySampleCount = 0;
+int batterySampleIndex = 0;
+
 unsigned long lastBatteryRead = 0;
 
 using UI::Text;
@@ -73,42 +87,210 @@ String clockLabel(const char* pattern) {
 void drawFittedText(String value, int x, int y, int textSize, int maxWidth) {
     UI::legacyCenter(value, x, y, textSize, maxWidth);
 }
-// Read the Tab5's own battery estimate. Invalid/no-battery readings are unknown.
+// Discard readings from a previous power state.
+void resetBatterySamples() {
+    batterySampleCount = 0;
+    batterySampleIndex = 0;
+}
+
+// The middle of three readings rejects a single high or low outlier.
+int medianBatteryLevel() {
+    int a = batterySamples[0];
+    int b = batterySamples[1];
+    int c = batterySamples[2];
+
+    if (a > b) {
+        int temp = a;
+        a = b;
+        b = temp;
+    }
+
+    if (b > c) {
+        int temp = b;
+        b = c;
+        c = temp;
+    }
+
+    if (a > b) {
+        int temp = a;
+        a = b;
+        b = temp;
+    }
+
+    return b;
+}
+
 bool refreshBatteryStatus(bool force) {
     unsigned long now = millis();
-    if (!force && now - lastBatteryRead < BATTERY_REFRESH_MS) return false;
+
+    if (!force && now - lastBatteryRead < BATTERY_REFRESH_MS) {
+        return false;
+    }
+
     lastBatteryRead = now;
+
     int level = M5.Power.getBatteryLevel();
     int voltage = M5.Power.getBatteryVoltage();
+
     // Compatible with M5Unified's bool and older charging-state enum.
     bool charging = static_cast<int>(M5.Power.isCharging()) == 1;
+
+    BatteryState nextState = BatteryState::Unavailable;
+    int nextPercent = -1;
+
     if (level < 0 || level > 100 || voltage <= 0) {
-        level = -1;
-        charging = false;
+
+        // An invalid measurement is not an empty battery.
+        resetBatterySamples();
+
+    } else if (charging) {
+
+        // Charging voltage can inflate the battery estimate.
+        resetBatterySamples();
+        nextState = BatteryState::Charging;
+
+    } else {
+
+        batterySamples[batterySampleIndex] = level;
+
+        batterySampleIndex =
+            (batterySampleIndex + 1) % BATTERY_SAMPLE_COUNT;
+
+        if (batterySampleCount < BATTERY_SAMPLE_COUNT) {
+            ++batterySampleCount;
+        }
+
+        nextState = BatteryState::Checking;
+
+        if (level <= LOW_BATTERY_PERCENT) {
+
+            // Do not delay a valid low-battery warning.
+            nextPercent = level;
+            nextState = BatteryState::Estimated;
+
+        } else if (batterySampleCount == BATTERY_SAMPLE_COUNT) {
+
+            nextPercent = medianBatteryLevel();
+            nextState = BatteryState::Estimated;
+
+        } else if (
+            batteryState == BatteryState::Estimated &&
+            batteryPercent <= LOW_BATTERY_PERCENT
+        ) {
+
+            // Preserve an early low-battery warning.
+            nextPercent = batteryPercent;
+            nextState = BatteryState::Estimated;
+        }
     }
-    bool changed = level != batteryPercent || charging != batteryCharging;
-    batteryPercent = level;
-    batteryCharging = charging;
+
+    bool changed =
+        nextPercent != batteryPercent ||
+        nextState != batteryState;
+
+    batteryPercent = nextPercent;
+    batteryState = nextState;
+
+    if (force || changed) {
+        Serial.printf(
+            "Battery: raw=%d%%, voltage=%dmV, charging=%s, estimate=%d (state=%d)\n",
+            level,
+            voltage,
+            charging ? "yes" : "no",
+            batteryPercent,
+            static_cast<int>(batteryState)
+        );
+    }
+
     return changed;
 }
 
 void drawBatteryStatus() {
-    const int x = screenWidth - 200, y = 10;
-    const bool known = batteryPercent >= 0;
-    const bool low = known && batteryPercent <= LOW_BATTERY_PERCENT && !batteryCharging;
-    uint16_t color = !known ? UI::muted() :
-        low ? M5.Display.color565(164,61,60) : UI::darkSage();
-    // Outline, terminal and a proportionally filled battery body.
-    M5.Display.drawRoundRect(x,y,38,20,4,color);
-    M5.Display.fillRoundRect(x+39,y+6,4,8,1,color);
+    const int x = screenWidth - 200;
+    const int y = 10;
+
+    const bool known =
+        batteryState == BatteryState::Estimated;
+
+    const bool charging =
+        batteryState == BatteryState::Charging;
+
+    const bool low =
+        known && batteryPercent <= LOW_BATTERY_PERCENT;
+
+    uint16_t color = low
+        ? M5.Display.color565(164, 61, 60)
+        : (known || charging)
+            ? UI::darkSage()
+            : UI::muted();
+
+    // Draw the battery outline.
+    M5.Display.drawRoundRect(x, y, 38, 20, 4, color);
+    M5.Display.fillRoundRect(x + 39, y + 6, 4, 8, 1, color);
+
     if (known) {
+
         int filled = 32 * batteryPercent / 100;
-        if (filled > 0) M5.Display.fillRect(x+3,y+3,filled,14,color);
+
+        if (filled > 0) {
+            M5.Display.fillRect(
+                x + 3,
+                y + 3,
+                filled,
+                14,
+                color
+            );
+        }
+
+    } else if (charging) {
+
+        // Draw a lightning bolt instead of a charge percentage.
+        M5.Display.drawLine(
+            x + 21, y + 3,
+            x + 14, y + 11,
+            color
+        );
+
+        M5.Display.drawLine(
+            x + 14, y + 11,
+            x + 23, y + 11,
+            color
+        );
+
+        M5.Display.drawLine(
+            x + 23, y + 11,
+            x + 17, y + 17,
+            color
+        );
     }
-    String label = known ? String(batteryPercent) + "%" : String("--");
-    if (batteryCharging) label += " Charging";
-    else if (low) label += " Low";
-    UI::text(label,x+51,10,Text::Small,color,132);
+
+    String label = "--";
+
+    if (charging) {
+
+        label = "Charging";
+
+    } else if (known) {
+
+        label = String("~") + String(batteryPercent) + "%";
+
+        if (low) {
+            label += " Low";
+        }
+
+    } else if (batteryState == BatteryState::Checking) {
+
+        label = "Checking...";
+    }
+
+    UI::text(
+        label,
+        x + 51,
+        10,
+        Text::Small,
+        color,
+        132
+    );
 }
 
 void drawWiFiStatus() {
@@ -610,7 +792,7 @@ void setup(){
     initializeSettings();
     Serial.println(isDemoMode()?"Active data mode: DEMO":"Active data mode: LIVE");
     applySoundSettings();
-    M5.Display.setRotation(1);
+    M5.Display.setRotation(3);
     screenWidth=M5.Display.width();
     screenHeight=M5.Display.height();
     refreshBatteryStatus(true);
