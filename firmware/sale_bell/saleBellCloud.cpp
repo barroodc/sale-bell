@@ -123,7 +123,12 @@ static bool processPayload(const char* payload, size_t length, bool recovered) {
         timestamp
     };
 
-    return eventHandler != nullptr && eventHandler(event, recovered);
+    // Historical imports should not trigger notifications.
+const bool historicalImport = doc["historical"].is<bool>() &&
+                              doc["historical"].as<bool>();
+
+return eventHandler != nullptr &&
+       eventHandler(event, recovered || historicalImport);
 }
 
 static bool handleRecoveredPayload(const char* payload, size_t length) {

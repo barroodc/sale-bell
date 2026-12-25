@@ -13,6 +13,14 @@
 #include "saleBellWiFiSettings.h"
 #include "saleBellUI.h"
 
+// SALEBELL_GMAIL_SETUP_V2
+#if __has_include("saleBellSetupLink.h")
+#include "saleBellSetupLink.h"
+#else
+#define SALEBELL_RESALE_SETUP_URL ""
+#define SALEBELL_EBAY_SETUP_URL ""
+#endif
+
 int64_t salesTotalCents = 0;
 int offerCount = 0, messageCount = 0, eventCount = 0;
 bool isRestoringHistory = false;
@@ -33,6 +41,8 @@ constexpr int INBOX_PAGE_SIZE = 4;
 int inboxFilter = 0, inboxPage = 0;
 bool reportMonth = false;
 bool modeChangeArmed = false, wifiSettingsOpen = false;
+bool accountSetupOpen = false;
+bool setupEbaySelected = false;
 bool saleAlertVisible = false;
 unsigned long saleAlertStarted = 0;
 MarketplaceEvent saleAlertEvent;
@@ -559,8 +569,39 @@ void applySoundSettings(){
     M5.Speaker.setVolume(static_cast<uint8_t>((percent*255+50)/100));
     if(!notificationsAudible())M5.Speaker.stop();
 }
+void drawAccountSetupScreen(){
+    drawHeader("Connect Gmail");
+    UI::button("< Settings",MARGIN,64,230,47);
+    const int tabW=(screenWidth-2*MARGIN-16)/2;
+    UI::button("Poshmark / Depop / Vinted",MARGIN,133,tabW,48,!setupEbaySelected);
+    UI::button("eBay",MARGIN+tabW+16,133,tabW,48,setupEbaySelected);
+    UI::card(MARGIN,191,screenWidth-2*MARGIN,426,UI::paper(),true);
+    const String link = setupEbaySelected ? SALEBELL_EBAY_SETUP_URL : SALEBELL_RESALE_SETUP_URL;
+    if (!link.startsWith("https://script.google.com/macros/s/") ||
+        !link.endsWith("/exec") || link.length()>160) {
+        UI::text("Setup link not configured",screenWidth/2,250,Text::Title,UI::ink(),
+                 screenWidth-100,Align::Center);
+        UI::text("Ask the device owner to finish setup.",screenWidth/2,325,Text::Body,UI::muted(),
+                 screenWidth-100,Align::Center);
+        return;
+    }
+    const int qrSize=294, qrX=screenWidth/4-qrSize/2, qrY=240;
+    M5.Display.fillRect(qrX-30,qrY-30,qrSize+60,qrSize+60,UI::white());
+    M5.Display.qrcode(link.c_str(),qrX,qrY,qrSize,8);
+    UI::text("Scan with your phone camera",screenWidth/4,568,Text::Label,
+             UI::mauve(),screenWidth/2-80,Align::Center);
+    const int x=screenWidth/2+40, width=screenWidth/2-90;
+    UI::text(setupEbaySelected?"Connect eBay Gmail":"Connect resale Gmail",x,225,Text::Title,UI::ink(),width);
+    UI::text("1. Scan and sign in to the matching Gmail",x,300,Text::Body,UI::ink(),width);
+    UI::text("2. Preview your history",x,351,Text::Body,UI::ink(),width);
+    UI::text("3. Set Data mode to LIVE",x,402,Text::Body,UI::ink(),width);
+    UI::text("4. Approve on your phone",x,453,Text::Body,UI::ink(),width);
+    UI::text("Repeat for your other Gmail account.",x,540,Text::Small,UI::muted(),width);
+}
+
 void drawSettingsScreen(){
     drawHeader("Settings");
+    UI::button("Connect Gmail >",MARGIN,64,230,47,true);
     const auto& settings=getSettings();
     int right=screenWidth-MARGIN-20, control=right-330;
     settingRow(0,Icon::Volume,"Volume","Notification volume");
@@ -583,6 +624,9 @@ void drawSettingsScreen(){
 }
 
 bool handleSettingsTap(int x,int y){
+    if(UI::hit(x,y,MARGIN,64,230,47)){
+        accountSetupOpen=true;setupEbaySelected=false;modeChangeArmed=false;return true;
+    }
     int right=screenWidth-MARGIN-20, control=right-330;
     if(UI::hit(x,y,control,rowY(4)+15,330,55)){
         if(!modeChangeArmed){modeChangeArmed=true;return true;}
@@ -660,7 +704,10 @@ void drawCurrentScreen(){
         case SaleBellScreen::Records: drawRecordsScreen();break;
         case SaleBellScreen::Closet: drawClosetScreen();break;
         case SaleBellScreen::Settings:
-            if(wifiSettingsOpen)drawWiFiSettings();else drawSettingsScreen();break;
+            if(wifiSettingsOpen)drawWiFiSettings();
+            else if(accountSetupOpen)drawAccountSetupScreen();
+            else drawSettingsScreen();
+            break;
     }
     drawNavigationBar();
 }
@@ -850,7 +897,7 @@ void loop(){
         }else if(saleAlertVisible){
             saleAlertVisible=false;drawCurrentScreen();
         }else if(handleNavigationTap(x,y)){
-            modeChangeArmed=false;wifiSettingsOpen=false;
+            modeChangeArmed=false;wifiSettingsOpen=false;accountSetupOpen=false;
             closeWiFiSettings();resetClosetView();
             if(getCurrentScreen()==SaleBellScreen::Activity)inboxPage=0;
             drawCurrentScreen();
@@ -880,6 +927,17 @@ void loop(){
                         if(wifiSettingsBackTapped(x,y)){
                             closeWiFiSettings();wifiSettingsOpen=false;drawCurrentScreen();
                         }else if(handleWiFiSettingsTap(x,y))drawCurrentScreen();
+                    }else if(accountSetupOpen){
+                        if(UI::hit(x,y,MARGIN,64,230,47)){
+                            accountSetupOpen=false;drawCurrentScreen();
+                        }else{
+                            const int tabW=(screenWidth-2*MARGIN-16)/2;
+                            if(UI::hit(x,y,MARGIN,133,tabW,48)){
+                                setupEbaySelected=false;drawCurrentScreen();
+                            }else if(UI::hit(x,y,MARGIN+tabW+16,133,tabW,48)){
+                                setupEbaySelected=true;drawCurrentScreen();
+                            }
+                        }
                     }else if(handleSettingsTap(x,y))drawCurrentScreen();
                     break;
             }
