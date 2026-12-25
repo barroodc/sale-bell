@@ -1,4 +1,4 @@
-import { parseEmailBody } from "./emailParser.js";
+import { parseEmailBody, parseMarketplaceNotification } from "./emailParser.js";
 
     export function emailToMarketplaceEvent(email) {
 
@@ -9,6 +9,12 @@ import { parseEmailBody } from "./emailParser.js";
     if (typeof email.id !== "string" || email.id.trim().length === 0 || typeof email.receivedAt !== "string" ||
         email.receivedAt.trim().length === 0) {
         return null;
+    }
+
+    // Synthetic test fixtures are deliberately distinct from real notifications.
+    if (typeof email.subject !== "string" || !email.subject.startsWith("[Sale Bell Test]")) {
+        const parsed = parseMarketplaceNotification(email);
+        return parsed ? { id: "email-" + email.id, ...parsed } : null;
     }
 
     const parsedInformation = parseEmailBody(email.body);

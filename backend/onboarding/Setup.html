@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+:root{color-scheme:light;--paper:#fffcfa;--ink:#30272e;--muted:#675e66;--mauve:#77536e;--line:#e7dce3;--sage:#e3f1ea}
+*{box-sizing:border-box}
+body{margin:0;background:#f5f0f3;color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:540px;margin:0 auto;padding:28px 18px 48px}
+h1{font-size:30px;margin:0 0 4px;letter-spacing:-.6px}
+h2{font-size:22px;margin:0 0 8px}
+p{margin:8px 0 16px}
+.sub{color:var(--muted)}
+section{padding:22px;border:1px solid var(--line);border-radius:20px;background:var(--paper);margin-top:20px}
+.tag{display:inline-block;padding:6px 12px;border-radius:20px;background:var(--sage);font-weight:600;color:#294d3e;font-size:13px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:20px 0}
+.metric{background:#f4eff3;border-radius:12px;padding:12px;min-width:0}
+.metric strong{font-size:24px;display:block}
+.metric small{color:var(--muted)}
+button{border:0;border-radius:12px;background:var(--mauve);color:white;font:600 16px system-ui;min-height:50px;padding:12px 16px;width:100%;cursor:pointer;margin-top:10px}
+button.secondary{background:white;color:var(--mauve);border:1px solid var(--line)}
+button:disabled{opacity:.5;cursor:default}
+.issue{background:#fff0da;border-radius:10px;padding:12px;margin:15px 0;color:#694119}
+[hidden]{display:none!important}
+progress{width:100%;height:17px;accent-color:var(--mauve)}
+footer{font-size:13px;color:var(--muted);margin:18px 2px}
+</style>
+</head>
+<body>
+<main>
+<h1>The Sale Bell</h1>
+<p class="sub" id="accountLabel">Connect your marketplace email notifications.</p>
+<section aria-live="polite" aria-atomic="false">
+<span id="tag" class="tag">Checking your connection</span>
+<h2 id="heading">One moment…</h2>
+<p id="description" class="sub"></p>
+<div id="metrics" class="grid" hidden>
+ <div class="metric"><small>Historical gross sales</small><strong id="gross">$0.00</strong></div>
+ <div class="metric"><small>Sales</small><strong id="sales">0</strong></div>
+ <div class="metric"><small>Offers</small><strong id="offers">0</strong></div>
+ <div class="metric"><small>Messages</small><strong id="messages">0</strong></div>
+</div>
+<p id="details" class="sub" hidden></p>
+<progress id="progress" hidden></progress>
+<div id="issue" class="issue" hidden></div>
+<button id="primary" hidden></button>
+<button id="secondary" class="secondary" hidden></button>
+<button id="refresh" class="secondary">Refresh status</button>
+</section>
+<footer>Your Gmail permission is read-only. The Sale Bell checks recognized marketplace notification senders and sends standardized events to your device's live feed. It does not send, delete, mark as read, or forward emails. Message contents are not displayed. You can pause synchronization here and revoke access from your Google Account.</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let busy=false, state=null;
+const usd=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"});
+function showIssue(message){ $("issue").textContent=message||"";$("issue").hidden=!message; }
+function action(id,label,fn){
+ const b=$(id);b.hidden=!label;b.textContent=label||"";b.onclick=fn||null;b.disabled=busy;
+}
+function render(s){
+ state=s;
+ const markets=s.group==="RESALE"?"Poshmark, Depop and Vinted":s.group==="EBAY"?"eBay":"Marketplace";
+ $("accountLabel").textContent=markets+" • Gmail connection";
+ const p=s.preview; $("metrics").hidden=!p;
+ $("details").hidden=true; $("progress").hidden=true;
+ action("primary");action("secondary");showIssue(s.issue);
+ if(p){
+  $("gross").textContent=usd.format(p.gross);
+  $("sales").textContent=p.sale;
+  $("offers").textContent=p.offer;
+  $("messages").textContent=p.message;
+  $("details").textContent=p.scanned+" candidate notifications checked; "+p.rejected+" unsupported or outside the historical period.";
+  if(p.earliest&&p.latest)$("details").textContent+=" Dates: "+p.earliest.slice(0,10)+" to "+p.latest.slice(0,10)+".";
+  $("details").hidden=false;
+ }
+ const title=(tag,header,desc)=>{$("tag").textContent=tag;$("heading").textContent=header;$("description").textContent=desc;};
+ switch(s.phase){
+ case "idle":
+  title("Gmail authorized","Ready to find your sales","Preview past "+markets+" notifications from this account. Nothing will be published until you approve the preview.");
+  action("primary","Preview my history",()=>call("beginSetup"));break;
+ case "preview":
+  title("Previewing","Finding past activity","This can take several minutes or longer for a large inbox. You can close this page and come back.");
+  action("secondary","Pause synchronization",()=>call("pauseSetup"));break;
+ case "review":
+  title("Review needed","Your historical preview is ready","Review the totals below. Switch your Sale Bell to LIVE mode and keep it connected to Wi-Fi before approving.");
+  action("primary","Import history & enable live alerts",()=>{
+   if(confirm("Import these recognized events into LIVE mode and automatically monitor new marketplace notifications?"))call("approveSetup");
+  });break;
+ case "import":
+  title("Importing","Updating your Sale Bell","Historical items are imported silently in batches. Live alerts begin after the historical import completes.");
+  const total=p.sale+p.offer+p.message;
+  $("progress").max=Math.max(total,1);$("progress").value=s.imported;
+  $("progress").hidden=false;
+  $("details").textContent=s.imported+" of "+total+" historical events published. You can close this page.";
+  $("details").hidden=false;
+  action("secondary","Pause synchronization",()=>call("pauseSetup"));break;
+ case "live":
+  title("Connected","This account is connected",markets+" notifications are checked automatically. Historical events have been sent. Check your device's reports to confirm receipt.");
+  $("details").textContent=s.imported+" historical events published. "+s.live+" new events published.";
+  $("details").hidden=false;
+  action("secondary","Pause synchronization",()=>call("pauseSetup"));break;
+ case "paused":
+  title("Paused","Synchronization paused","Previously imported data remains on the device. Resume whenever you are ready.");
+  action("primary","Resume synchronization",()=>call("resumeSetup"));break;
+ case "blocked":
+  title("Needs attention","Synchronization stopped","Your account or historical import requires review. Contact the device owner before continuing.");break;
+ default: title("Unavailable","Setup is unavailable","Ask the device owner for help.");
+ }
+}
+function call(method){
+ if(busy)return;busy=true;
+ ["primary","secondary","refresh"].forEach(id=>$(id).disabled=true);
+ const runner=google.script.run.withSuccessHandler(result=>{
+  busy=false;$("refresh").disabled=false;render(result);
+ }).withFailureHandler(()=>{
+  busy=false;["primary","secondary","refresh"].forEach(id=>$(id).disabled=false);
+  showIssue("The request could not be completed. Refresh or try again shortly.");
+ });
+ // Fixed methods only. No user-provided function names, payloads or tokens.
+ if(method==="beginSetup")runner.beginSetup();
+ else if(method==="approveSetup")runner.approveSetup();
+ else if(method==="pauseSetup")runner.pauseSetup();
+ else if(method==="resumeSetup")runner.resumeSetup();
+ else runner.getSetupStatus();
+}
+$("refresh").onclick=()=>call("getSetupStatus");
+call("getSetupStatus");
+setInterval(()=>{if(!document.hidden)call("getSetupStatus");},12000);
+</script>
+</body>
+</html>
