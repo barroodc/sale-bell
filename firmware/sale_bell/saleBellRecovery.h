@@ -7,4 +7,7 @@ void setupRecovery(const char* username, const char* apiKey,
                    const String& feedKey, RecoveryHandler handler);
 void scheduleRecovery();
 void pauseRecovery();
+bool recoveryDue();
+bool recoveryAwaitingNextPage();
+void updateRecovery();
 void updateRecovery();

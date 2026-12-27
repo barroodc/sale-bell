@@ -170,3 +170,48 @@ test("Apps Script parser and converter match Node implementation on every sample
         assert.equal(context.validateMarketplaceEvent(result), true);
     }
 });
+
+// Sanitized reproduction of the Poshmark order-summary layout.
+const orderTitle = "Sample Orange and Brown Blouse Women's S";
+const orderRow = orderTitle + " Size: S $13.00";
+const orderEmail = {
+    id: "order-summary", from: "notice@poshmark.com",
+    subject: orderTitle + " just sold to @buyer on Poshmark!",
+    receivedAt: date,
+    body: "You just sold " + orderTitle + " on Poshmark. Please package your sale. " +
+        "Order Date December 22, 2026 Tracking Number 123456789 " + orderRow +
+        " Your Earnings (minus fee and taxes) $10.05 Tax $1.04"
+};
+
+test("Poshmark recognizes unquoted subject and unlabeled merchandise price", () => {
+    const ctx = vm.createContext({});
+    vm.runInContext(fs.readFileSync(new URL("../apps-script/emailParser.gs", import.meta.url), "utf8"), ctx);
+    for (const row of [orderRow, orderTitle + " $13.00 Size: S", orderTitle + " $13.00"]) {
+        const email = {...orderEmail, body: orderEmail.body.replace(orderRow, row)};
+        const event = emailToMarketplaceEvent(email);
+        assert.equal(event.amount, 13);
+        assert.equal(event.itemName, orderTitle);
+        assert.equal(event.timestamp, date);
+        assert.equal(ctx.parseMarketplaceNotification(email).amount, 13);
+    }
+});
+
+test("Poshmark unlabeled price refuses missing, ambiguous, foreign and negative amounts", () => {
+    for (const row of [
+        orderTitle + " Size: S",
+        orderTitle + " Size: S $13.00 $15.00",
+        orderTitle + " Size: S C$13.00",
+        orderTitle + " Size: S $13.00 CAD",
+        orderTitle + " Size: S -$13.00",
+        orderTitle + " Size: S - $13.00",
+        "Different Blouse Size: S $13.00",
+        orderTitle + " Size: S $13.0"
+    ]) {
+        assert.equal(emailToMarketplaceEvent({...orderEmail,
+            body: orderEmail.body.replace(orderRow, row)}), null, row);
+    }
+    assert.equal(emailToMarketplaceEvent({...orderEmail, body: orderEmail.body.replace("Order Date", "Ship Date")}), null);
+    assert.equal(emailToMarketplaceEvent({...orderEmail, body: orderEmail.body.replace("Your Earnings", "Payment")}), null);
+    assert.equal(emailToMarketplaceEvent({...orderEmail, subject: "Your purchase confirmation"}), null);
+    assert.equal(emailToMarketplaceEvent({...orderEmail, from: "notice@fakeposhmark.com"}), null);
+});

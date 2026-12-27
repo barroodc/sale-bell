@@ -162,14 +162,37 @@ function readForwardedEnvelope(body) {
         body: lines.slice(i).join("\n"), timestamp: new Date(date).toISOString() };
 }
 
+// Poshmark also sends order summaries without an Item Price label. Require
+// the same title in the sale heading and an unambiguous single-item order row,
+// before Your Earnings. Never infer the price from earnings, tax or shipping.
+function poshmarkOrderRowAmount(body, item) {
+    const title = item.toLowerCase();
+    if (!body.toLowerCase().includes("you just sold " + title + " on poshmark.")) return null;
+    const section = body.match(/\bOrder Date\b\s*:?\s*[A-Za-z]+\s+\d{1,2},\s+\d{4}\b([\s\S]{0,1500}?)\bYour Earnings\b/i);
+    if (!section) return null;
+    const row = section[1].trim();
+    const index = row.toLowerCase().indexOf(title);
+    if (index < 0 || row.toLowerCase().indexOf(title, index + title.length) !== -1 ||
+        !/^\s*(?:Tracking Number\s*:?\s*[A-Za-z0-9-]+)?\s*$/i.test(row.slice(0, index))) return null;
+    // A single amount may appear before or after the size. Reject any
+    // unexpected text, extra prices or non-USD amounts in the order row.
+    const tail = row.slice(index + item.length);
+    if (!/^\s/.test(tail)) return null;
+    const size = "Size\\s*:\\s*\\w(?:[\\w .+/-]{0,38}\\w)?";
+    const match = tail.trim().match(new RegExp("^(?:" + size + "\\s+)?(" + MONEY_PATTERN +
+        ")(?:\\s+" + size + ")?$", "i"));
+    return match ? toMoney(match[1]) : null;
+}
+
 function poshmarkNotification(subject, body) {
-    const sale = subject.match(/^"(.+)"\s+just sold to\s+@\S+\s+on Poshmark!?$/i);
+    const sale = subject.match(/^(.+?)\s+just sold to\s+@\S+\s+on Poshmark!?$/i);
     if (sale && /\byou just sold\b/i.test(body)) {
+        const item = sale[1].replace(/^"(.+)"$/, "$1").trim();
+        if (!item) return null;
         // Item Price is the gross merchandise price, not Your Earnings.
         const section = body.match(/\bItem\s+Price\b\s*:?([\s\S]{0,1200}?)(?=\bYour Earnings\b|$)/i);
-        if (!section) return null;
-        const amount = oneMoney(section[1]);
-        return amount === null ? null : { type: "sale", itemName: cleanItem(sale[1], "Poshmark item"), amount };
+        const amount = section ? oneMoney(section[1]) : poshmarkOrderRowAmount(body, item);
+        return amount === null ? null : { type: "sale", itemName: cleanItem(item, "Poshmark item"), amount };
     }
 
     const offer = subject.match(/^New (?:buyer )?(?:counter\s*offer|offer) on (?:your\s+)?(.+?)\s+from\s+@\S+$/i);

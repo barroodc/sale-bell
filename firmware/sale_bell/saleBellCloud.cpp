@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 #include <math.h>
 #include <time.h>
+#include <esp_heap_caps.h>
 
 #include "saleBellCloud.h"
 #include "arduino_secrets.h"
@@ -21,6 +22,7 @@ static unsigned long lastConnectionAttempt = 0;
 static bool clockSyncStarted = false;
 static bool cloudReady = false;
 static bool wifiWasConnected = false;
+static bool recoveryScheduled = false;
 static bool (*eventHandler)(MarketplaceEvent, bool) = nullptr;
 
 // Both MQTT and historical REST data use the same validation path.
@@ -172,6 +174,7 @@ void setupCloud(bool (*handler)(MarketplaceEvent, bool recovered)) {
 
 void resetCloudConnection() {
     pauseRecovery();
+    recoveryScheduled = false;
     // Discard the old MQTT/TLS transport before using a different network.
     if (mqttClient.connected()) mqttClient.disconnect();
     secureClient.stop();
@@ -198,13 +201,44 @@ void updateCloud() {
         return;
     }
 
-    // Keep listening if already connected
-    if (mqttClient.connected()) {
-        if (mqttClient.loop() && mqttClient.connected()) updateRecovery();
-        else pauseRecovery();
+    // Run offline HTTPS and MQTT TLS one at a time. A large history can
+    // leave insufficient internal DMA memory for two encrypted transports.
+    // Schedule independently of MQTT, so a broken subscription cannot
+    // prevent the REST recovery loop from running.
+    if (!recoveryScheduled) {
+        scheduleRecovery();
+        recoveryScheduled = true;
+    }
+
+    if (recoveryDue()) {
+        if (mqttClient.connected()) {
+            // Drain any currently available notification before releasing TLS.
+            mqttClient.loop();
+            if (mqttClient.connected()) mqttClient.disconnect();
+        }
+        secureClient.stop();
+        Serial.printf("Recovery DMA heap: free=%u largest=%u\n",
+                      static_cast<unsigned int>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
+                      static_cast<unsigned int>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)));
+        updateRecovery();
+        // After a finished sweep or failed request, reconnect MQTT promptly.
+        // A successful next-page delay is handled below without a TLS churn.
+        lastConnectionAttempt = millis() - 10000UL;
         return;
     }
-    pauseRecovery();
+    if (recoveryAwaitingNextPage()) return;
+
+    // Keep receiving live notifications between recovery sweeps and during
+    // retry backoff. Do not reset the recovery cursor on MQTT reconnect.
+    if (mqttClient.connected()) {
+        if (!mqttClient.loop() || !mqttClient.connected()) {
+            secureClient.stop();
+            // The overlap on the next recovery catches any offline records.
+            // A pending failed page retains its bounded retry delay.
+            lastConnectionAttempt = millis() - 10000UL;
+        }
+        return;
+    }
 
     // Limit connection attempts to once every 10 seconds
     if (millis() - lastConnectionAttempt < 10000) {
@@ -227,13 +261,14 @@ void updateCloud() {
 
         if (mqttClient.subscribe(feedTopic.c_str())) {
             Serial.println("Feed subscription requested!");
-            scheduleRecovery();
         } else {
             Serial.println("Subscription failed");
             mqttClient.disconnect();
+            secureClient.stop();
         }
 
     } else {
+        secureClient.stop();
         Serial.print("MQTT connection failed: ");
         Serial.println(mqttClient.state());
     }
