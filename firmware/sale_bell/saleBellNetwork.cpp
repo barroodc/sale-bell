@@ -20,6 +20,8 @@ static String changeResult;
 static bool testingNetwork = false;
 static bool waitingForDisconnect = false;
 static bool bootSavedAttempt = false;
+static bool reconnectPaused = false;
+static constexpr unsigned long DISCONNECT_SETTLE_MS = 1000;
 
 static bool validateWiFiCredentials(const String& ssid, const String& password) {
     if (ssid.length() == 0 || ssid.length() > 32) return false;
@@ -89,6 +91,27 @@ static void beginNetwork(const String& ssid, const String& password,
 }
 
 void connectWiFi() {
+
+    WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
+    switch (event) {
+        case ARDUINO_EVENT_WIFI_STA_CONNECTED:
+            Serial.println("Wi-Fi: Access point connected");
+            break;
+
+        case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+            Serial.println("Wi-Fi: IP address obtained");
+            break;
+
+        case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+            Serial.printf("Wi-Fi: Disconnect reason: %d\n",
+                          info.wifi_sta_disconnected.reason);
+            break;
+
+        default:
+            break;
+    }
+});
+
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
     bootSavedAttempt = loadWiFiCredentials(activeSSID, activePassword);
@@ -101,6 +124,30 @@ void connectWiFi() {
         Serial.println("Using development Wi-Fi credentials");
     }
     beginNetwork(activeSSID, activePassword, true, false);
+}
+
+void pauseWiFiReconnect() {
+    reconnectPaused = true;
+    if (testingNetwork) return;
+    WiFi.setAutoReconnect(false);
+    // A connection attempt can be active even when status is not connected.
+    // Preserve a working connection, but cancel any pending attempt.
+    if (WiFi.status() != WL_CONNECTED) {
+        WiFi.disconnect(false, false);
+        Serial.println("Wi-Fi reconnect paused for network selection");
+    }
+}
+
+void resumeWiFiReconnect() {
+    if (!reconnectPaused) return;
+    reconnectPaused = false;
+    if (testingNetwork) return; // The trial will restore reconnect policy.
+    if (WiFi.status() == WL_CONNECTED) {
+        WiFi.setAutoReconnect(true);
+    } else {
+        beginNetwork(activeSSID, activePassword, true, true);
+    }
+    Serial.println("Wi-Fi automatic reconnect resumed");
 }
 
 bool startWiFiChange(const String& ssid, const String& password) {
@@ -134,7 +181,7 @@ static void finishTrial(bool connected) {
     if (connected && saveWiFiCredentials(candidateSSID, candidatePassword)) {
         activeSSID = candidateSSID;
         activePassword = candidatePassword;
-        WiFi.setAutoReconnect(true);
+        WiFi.setAutoReconnect(!reconnectPaused);
         changeResult = "Connected and saved";
         Serial.println("New Wi-Fi network connected and saved");
     } else {
@@ -142,7 +189,7 @@ static void finishTrial(bool connected) {
             ? "Save failed - reconnecting to previous network"
             : "Connection failed - reconnecting to previous network";
         Serial.println(changeResult);
-        beginNetwork(activeSSID, activePassword, true, true);
+        beginNetwork(activeSSID, activePassword, !reconnectPaused, true);
     }
     candidateSSID = "";
     candidatePassword = "";
@@ -158,7 +205,8 @@ bool updateWiFiStatus() {
 
     if (testingNetwork) {
         if (waitingForDisconnect) {
-            if (WiFi.status() != WL_CONNECTED) {
+            if (WiFi.status() != WL_CONNECTED &&
+                millis() - wifiStartTime >= DISCONNECT_SETTLE_MS) {
                 waitingForDisconnect = false;
                 beginNetwork(candidateSSID, candidatePassword, false, false);
             } else if (millis() - wifiStartTime >= 3000) {
@@ -176,7 +224,7 @@ bool updateWiFiStatus() {
     } else if (bootSavedAttempt) {
         if (WiFi.status() == WL_CONNECTED) {
             bootSavedAttempt = false;
-        } else if (millis() - wifiStartTime >= WIFI_TIMEOUT_MS) {
+        } else if (!reconnectPaused && millis() - wifiStartTime >= WIFI_TIMEOUT_MS) {
             // Keep the saved record intact; the fallback is for this boot.
             bootSavedAttempt = false;
             activeSSID = WIFI_SSID;
@@ -191,7 +239,7 @@ bool updateWiFiStatus() {
     String newStatus;
     if (testingNetwork) newStatus = "Testing Wi-Fi...";
     else if (WiFi.status() == WL_CONNECTED) newStatus = "Wi-Fi connected";
-    else if (millis() - wifiStartTime < WIFI_TIMEOUT_MS) newStatus = "Connecting to Wi-Fi...";
+    else if (!reconnectPaused && millis() - wifiStartTime < WIFI_TIMEOUT_MS) newStatus = "Connecting to Wi-Fi...";
     else newStatus = "Wi-Fi disconnected";
 
     if (newStatus != wifiStatus) {
