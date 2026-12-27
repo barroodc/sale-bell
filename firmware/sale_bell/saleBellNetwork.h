@@ -6,6 +6,10 @@ void connectWiFi();
 bool updateWiFiStatus();
 const String& getWiFiStatus();
 
+// Keep a pending connection attempt from competing with network selection.
+void pauseWiFiReconnect();
+void resumeWiFiReconnect();
+
 bool saveWiFiCredentials(const String& ssid, const String& password);
 bool loadWiFiCredentials(String& ssid, String& password);
 
