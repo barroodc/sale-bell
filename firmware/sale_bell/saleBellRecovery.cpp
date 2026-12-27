@@ -27,6 +27,7 @@ RecoveryHandler eventHandler = nullptr;
 const char* recoveryApiKey = nullptr;
 bool enabled = false;
 bool sweeping = false;
+bool nextPagePending = false;
 unsigned long nextAttempt = 0;
 uint64_t snapshot = 0;
 unsigned int pageCount = 0;
@@ -48,7 +49,9 @@ String encodeSegment(const String& value) {
     return result;
 }
 
-const char* checkpointKey() { return isDemoMode() ? "demo-v1" : "live-v1"; }
+// One-time Live re-scan from the retained feed after the recovery fix.
+// The existing event journal and its stable IDs are untouched.
+const char* checkpointKey() { return isDemoMode() ? "demo-v1" : "live-v2"; }
 
 uint64_t loadCheckpoint() {
     Preferences prefs;
@@ -130,13 +133,14 @@ PageLink nextPageToken(const String& link, size_t rows, const String& current, S
 
 void retryPage(const char* reason) {
     Serial.println(reason);
+    nextPagePending = false;
     nextAttempt = millis() + RETRY_DELAY_MS;
 }
 
 void fetchPage() {
     String url = queryURL;
     if (beforeToken.length()) url += "&before=" + beforeToken;
-    // Separate TLS connection: never reuse the active MQTT transport.
+    // Cloud releases MQTT TLS before this request to conserve DMA memory.
     WiFiClientSecure client;
     client.setCACert(ADAFRUIT_ROOT_CA);
     client.setHandshakeTimeout(5);
@@ -166,6 +170,7 @@ void fetchPage() {
     String link = http.header("Link");
     String body = http.getString();
     http.end();
+    client.stop();
     if (!body.length() || body.length() > MAX_RESPONSE_BYTES ||
         (contentLength >= 0 && body.length() != static_cast<unsigned int>(contentLength))) {
         retryPage("Offline recovery incomplete response - retrying");
@@ -207,6 +212,7 @@ void fetchPage() {
     pageCount++;
     if (linkStatus == PageLink::Next) {
         beforeToken = next;
+        nextPagePending = true;
         nextAttempt = millis() + PAGE_DELAY_MS;
         return;
     }
@@ -220,6 +226,7 @@ void fetchPage() {
     Serial.printf("Offline recovery complete: %u records checked across %u page(s)\n",
                   recordCount, pageCount);
     sweeping = false;
+    nextPagePending = false;
     nextAttempt = millis() + REFRESH_DELAY_MS;
 }
 } // namespace
@@ -237,18 +244,29 @@ void setupRecovery(const char* username, const char* apiKey,
 void scheduleRecovery() {
     enabled = eventHandler != nullptr && recoveryApiKey != nullptr;
     sweeping = false;
+    nextPagePending = false;
     nextAttempt = millis();
 }
 
 void pauseRecovery() {
     enabled = false;
     sweeping = false;
+    nextPagePending = false;
     beforeToken = "";
 }
 
+bool recoveryDue() {
+    return enabled && WiFi.status() == WL_CONNECTED &&
+           static_cast<int32_t>(millis() - nextAttempt) >= 0;
+}
+
+bool recoveryAwaitingNextPage() {
+    return enabled && nextPagePending;
+}
+
 void updateRecovery() {
-    if (!enabled || WiFi.status() != WL_CONNECTED ||
-        static_cast<int32_t>(millis() - nextAttempt) < 0) return;
+    if (!recoveryDue()) return;
+    nextPagePending = false;
     if (!sweeping && !beginSweep()) {
         nextAttempt = millis() + RETRY_DELAY_MS;
         return;

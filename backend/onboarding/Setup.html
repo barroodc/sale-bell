@@ -48,6 +48,13 @@ footer{font-size:13px;color:var(--muted);margin:18px 2px}
 <button id="secondary" class="secondary" hidden></button>
 <button id="refresh" class="secondary">Refresh status</button>
 </section>
+<section id="repairPanel" hidden aria-live="polite">
+<h2>Poshmark history repair</h2>
+<p id="repairDescription" class="sub"></p>
+<p id="repairDetails" class="sub"></p>
+<div id="repairIssue" class="issue" hidden></div>
+<button id="repairAction" hidden></button>
+</section>
 <footer>Your Gmail permission is read-only. The Sale Bell checks recognized marketplace notification senders and sends standardized events to your device's live feed. It does not send, delete, mark as read, or forward emails. Message contents are not displayed. You can pause synchronization here and revoke access from your Google Account.</footer>
 </main>
 <script>
@@ -58,8 +65,37 @@ function showIssue(message){ $("issue").textContent=message||"";$("issue").hidde
 function action(id,label,fn){
  const b=$(id);b.hidden=!label;b.textContent=label||"";b.onclick=fn||null;b.disabled=busy;
 }
+function renderRepair(s){
+ const r=s.repair;
+ $("repairPanel").hidden=s.phase!=="live"||s.group!=="RESALE";
+ action("repairAction");
+ $("repairIssue").hidden=!r||!r.issue;
+ $("repairIssue").textContent=r?.issue||"";
+ $("repairDetails").textContent="";
+ if($("repairPanel").hidden)return;
+ if(!r){
+  $("repairDescription").textContent="Find missing Poshmark sales from before the original account connection. Existing sales and live alerts are preserved.";
+  action("repairAction","Preview missing Poshmark sales",()=>call("beginPoshmarkRepair"));
+  return;
+ }
+ $("repairDetails").textContent=r.scanned+" notifications checked; "+r.existing+" existing or duplicate sales skipped. "+r.accepted+" repair sales, "+usd.format(r.gross)+".";
+ $("repairDetails").textContent+=" "+r.month+": "+r.monthSales+" sales, "+usd.format(r.monthGross)+".";
+ if(r.earliest&&r.latest)$("repairDetails").textContent+=" Dates: "+r.earliest.slice(0,10)+" to "+r.latest.slice(0,10)+".";
+ if(r.phase==="preview")$("repairDescription").textContent="Finding missing sales. Nothing is published during the preview.";
+ else if(r.phase==="review"){
+  $("repairDescription").textContent="Review this separate repair preview. Keep your Sale Bell in LIVE mode and connected before approving.";
+  action("repairAction",r.accepted?"Import missing Poshmark sales":"Finish repair",()=>{
+   if(confirm("Approve only these missing Poshmark sales? Existing sales are not reimported."))call("approvePoshmarkRepair");
+  });
+ }else if(r.phase==="import"){
+  $("repairDescription").textContent="Repairing quietly: "+r.processed+" of "+r.accepted+" reviewed sales processed.";
+ }else if(r.phase==="complete"){
+  $("repairDescription").textContent="Repair complete: "+r.published+" additional sales published; "+r.skipped+" already present. Verify the device's reports.";
+ }else $("repairDescription").textContent="Repair needs attention. Ordinary live synchronization remains enabled.";
+}
 function render(s){
  state=s;
+ renderRepair(s);
  const markets=s.group==="RESALE"?"Poshmark, Depop and Vinted":s.group==="EBAY"?"eBay":"Marketplace";
  $("accountLabel").textContent=markets+" • Gmail connection";
  const p=s.preview; $("metrics").hidden=!p;
@@ -110,11 +146,11 @@ function render(s){
 }
 function call(method){
  if(busy)return;busy=true;
- ["primary","secondary","refresh"].forEach(id=>$(id).disabled=true);
+ ["primary","secondary","refresh","repairAction"].forEach(id=>$(id).disabled=true);
  const runner=google.script.run.withSuccessHandler(result=>{
   busy=false;$("refresh").disabled=false;render(result);
  }).withFailureHandler(()=>{
-  busy=false;["primary","secondary","refresh"].forEach(id=>$(id).disabled=false);
+  busy=false;["primary","secondary","refresh","repairAction"].forEach(id=>$(id).disabled=false);
   showIssue("The request could not be completed. Refresh or try again shortly.");
  });
  // Fixed methods only. No user-provided function names, payloads or tokens.
@@ -122,6 +158,8 @@ function call(method){
  else if(method==="approveSetup")runner.approveSetup();
  else if(method==="pauseSetup")runner.pauseSetup();
  else if(method==="resumeSetup")runner.resumeSetup();
+ else if(method==="beginPoshmarkRepair")runner.beginPoshmarkRepair();
+ else if(method==="approvePoshmarkRepair")runner.approvePoshmarkRepair();
  else runner.getSetupStatus();
 }
 $("refresh").onclick=()=>call("getSetupStatus");
